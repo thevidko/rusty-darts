@@ -6,5 +6,6 @@
 pub mod checkout;
 pub mod dart;
 pub mod event;
+pub mod stats;
 pub mod totals;
 pub mod x01;
