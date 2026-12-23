@@ -1,0 +1,210 @@
+# Rusty Darts: UI/UX guideline
+
+This file is binding for everything the user sees and hears. Game rules, data and voice recognition are defined in `AGENTS.md`.
+
+## The idea
+
+Players start a leg as clean steel and rust their way down to zero.
+
+Each player has a panel of blue-grey steel. As their score falls, rust climbs the panel from the bottom. At 501 the panel is bare. At zero it is completely rusted. From across the room, you can see who is ahead before you read a number.
+
+This **rust level** is the one bold element. Everything around it stays quiet: flat surfaces, plain type, few controls.
+
+The name is about metal and about being out of practice. Do not use Rust language logos, gears or crabs. No pub clichés either: no wood, chalk, beer or neon.
+
+## Principles
+
+1. **Two distances.** During play, the user stands 2.37 m away with darts in hand. In menus, they sit at a keyboard. Design the game screen for the first and the other screens for the second.
+2. **One question at a time.** The game screen answers: whose turn, how many left, what to aim at. Everything else waits.
+3. **Always show what was heard.** Voice input is only trustworthy when the user sees the result and knows how to undo it.
+4. **Rust means progress.** The rust fill appears only for points scored in a leg. Never use it for buttons, errors or decoration.
+5. **Hands are optional.** A match can be played from start to finish without touching the computer.
+
+## Color
+
+Define these as tokens in `theme.slint`. No raw color values elsewhere.
+
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `steel` | `#1B2E35` | `#DCE3E2` | app background, bare player panel |
+| `plate` | `#25404A` | `#C9D3D2` | raised surfaces, inputs, selected rows |
+| `text` | `#EFE6D8` | `#14252A` | text, numerals, primary button fill |
+| `text-muted` | `#A9BABC` | `#43575C` | secondary text on `steel` and `plate` |
+| `rust` | `#9C3D1A` | `#DF915C` | rust level fill |
+| `rust-edge` | `#E8834A` | `#A8431D` | the thin edge on top of the fill |
+| `verdigris` | `#6CC2AC` | `#1C6354` | microphone listening, confirmed, selected |
+| `alarm` | `#FFB3A7` | `#96201B` | errors and busts, always with an icon or word |
+
+- `text` is readable on both `steel` and `rust`, so numerals keep one color while the rust passes behind them. All text pairs above reach at least 4.5:1.
+- Never put `text-muted`, `verdigris` or `alarm` on `rust`. Use `text` there.
+- `rust-edge` is for graphics only, not text.
+- Primary buttons: `text` fill with a `steel` label. Secondary buttons: `plate` fill with a `text` label.
+- Follow the system theme by default, with a manual override.
+
+## Type
+
+One family in two widths, bundled with the app as static font files. Check that the license (expected: SIL OFL) covers bundling and list it in `THIRD_PARTY.md`.
+
+- **Sofia Sans Extra Condensed**, ExtraBold: scores, checkout routes, large player names.
+- **Sofia Sans**, Regular and SemiBold: everything else.
+
+The condensed width lets three digits fill a panel at great height. Draw each score digit in its own fixed-width cell so the number does not shift when it changes.
+
+Sizes on the game screen follow the window height. They must stay readable from the oche:
+
+| Role | Font size |
+|---|---|
+| Active player's remaining score | 45–55% of window height, limited by panel width |
+| Opponent's remaining score | 18–22% |
+| Checkout route | 9–11% |
+| Heard phrase, player name | 6–7% |
+| Averages, last visit | at least 5% |
+
+Anything smaller on the game screen is for keyboard use only, such as shortcuts.
+
+Other screens use fixed sizes: 14, 16, 20, 28 and 44 px, with 16 px for body text. Use sentence case. No all-caps labels.
+
+## Layout and shape
+
+- Spacing steps: 4, 8, 12, 20, 32, 52 px.
+- Player panels run edge to edge, with square corners and no gap or shadow. They are the scene, not cards.
+- Buttons and inputs have a 4 px radius. Dialogs have square corners.
+- Separate content with space or a change of surface, not with boxes around everything.
+- Left-align text and right-align numbers in tables.
+- Panels stay flat. Do not use rust photos, scratches, gradients or glass effects.
+
+The top of the rust fill has an uneven, eaten edge, like corrosion spreading. It is not a wave and does not move by itself. Generate it as a path from a fixed seed per leg, 2–4% of panel height, with a thin `rust-edge` line.
+
+## Game screen
+
+Two players:
+
+```
+┌──────────────────────────────────────────┬──────────────────┐
+│   Jiří    legs 2                         │   Honed    legs  │
+│                                          │                  │
+│▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒│                  │
+│▒▒▒▒▒▒▒▒▒▒▒▒▒ 1 2 7   (huge) ▒▒▒▒▒▒▒▒▒▒▒▒▒│       284        │
+│▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒│▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒│
+│▒▒ T19  T18  D8 ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒│▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒│
+│▒▒ last 60    average 58.4 ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒│▒▒ last 85 ▒▒▒▒▒▒▒│
+├──────────────────────────────────────────┴──────────────────┤
+│  ● Listening     Heard “sixty”     Say “undo”               │
+└─────────────────────────────────────────────────────────────┘
+```
+
+(Shaded areas are rust. The diagram shows position, not exact fill height.)
+
+- Rust height = (starting score − remaining) / starting score.
+- The active player's panel is about 70% of the width. On a change of turn, the widths swap. Players keep their side.
+- The active player is shown by panel width, score size and the checkout route, so color is never the only cue.
+- Show the checkout route only when one exists. The next dart is full strength; later darts are at 70% opacity. Without a route, leave the space empty.
+- Averages are quiet. Extra statistics open with `S` and close by themselves on the next visit.
+
+Other player counts:
+
+- **One player:** a single full-width panel.
+- **Three to eight:** the active player's panel on the left at 65%; the others in a column on the right in throwing order, each row with its own rust level.
+
+In narrow windows (portrait or under 800 px wide), stack the active panel above the others. Drop content in this order: averages, last visit, legs. Never drop the remaining score, turn, checkout route or microphone state.
+
+## Voice strip
+
+The strip at the bottom has a fixed height, so the layout never jumps. Each state has an icon and words.
+
+| State | Shows |
+|---|---|
+| Listening | `verdigris` dot, “Listening”; the dot reacts to microphone volume |
+| Heard | “Heard ‘sixty’” until the next visit, with “Say ‘undo’” |
+| Unsure | takes over the active panel, see below |
+| Not possible | “179 can't be scored with three darts. Say it again.” |
+| Caller speaking | “Caller speaking”; the dot is hollow |
+| Muted | “Microphone muted. Press M to turn it on.” |
+| Error | “No microphone found. Type scores, or choose one in settings.” |
+
+Ignored background talk shows nothing.
+
+**Unsure:** the active panel shows the guess at full score size with a question mark, `40?`, and below it “Yes” and “No”. For easily confused numbers, show both: “14 or 40?” The user can say the number, or press `1` or `2`. The score does not change until they answer.
+
+**After a checkout:** ask “Which dart finished it?” with three large choices, 1, 2 and 3. Ask about darts at a double in the same way. Spoken answers work too.
+
+## Motion
+
+Motion shows what changed in the game. Nothing moves while the user is aiming, except the microphone dot.
+
+| Event | Motion |
+|---|---|
+| Score recorded | rust rises to the new level, 400 ms, ease-out; the number changes at once |
+| Turn change | panel widths swap, 200 ms, after the rust settles |
+| Bust | rust jumps to the top, then falls back, 500 ms; the word “Bust” appears |
+| Undo | rust falls back, 250 ms |
+| 180 | the panel shows “180” edge to edge for 1.2 s |
+| Leg won | rust fills the panel, holds for 800 ms, then falls away to bare steel for the next leg |
+
+Input is never blocked by an animation. With reduced motion on, every change is instant and the words remain.
+
+## Other screens
+
+**Home.** One large primary action: “Play again” with the last setup, or “New match” on first run. An unfinished match comes first as “Continue match”. Below it, a short list of recent matches.
+
+**New match.** One screen, not a wizard. Players, game, legs, start. Remember the last choices. Everything beyond that sits under “More options”.
+
+Bots are named by condition, with their average always visible:
+
+| Average | 30 | 45 | 60 | 75 | 90 | 100 |
+|---|---|---|---|---|---|---|
+| Name | Seized | Stiff | Loose | Oiled | Honed | Mirror |
+
+**Match summary.** The winner and result, then a player comparison: average, first 9, checkout %, highest checkout, 180s. Below it, a leg-by-leg chart. Actions: “Play again” and “Done”.
+
+**Statistics.** Start with one answer: is the user improving? Show the 3-dart average over time as a large line chart, with the change against the previous period in words. Then checkout %, scoring bands and personal bests. Filters stay on one row.
+
+- Charts use `text` for the selected player and `text-muted` for comparisons. Label lines directly instead of using a legend.
+- The dartboard hit map is drawn as a real board. Darker means more hits, with exact numbers on selection.
+- Show “—” with a reason when data is missing: “Turn on double tracking to see this.”
+
+**Settings.** Groups: Voice, Caller, Game, Appearance. Changes apply at once, with no save button. Voice has a live test that shows what was heard. Each caller voice has a “Play sample” button.
+
+## Keyboard
+
+| Key | Action |
+|---|---|
+| `0`–`9`, `Enter` | type and record a total |
+| `Backspace` | delete a digit |
+| `U` | undo the last visit |
+| `B` | bust |
+| `M` | mute or unmute the microphone |
+| `S` | match statistics |
+| `F` | full screen |
+| `?` | show all shortcuts |
+| `Esc` | close or go back; ask before leaving a match |
+
+Typed digits appear in the voice strip, so voice and keyboard feel like the same input. The focus outline is 2 px in `text` with a 2 px gap and is always visible.
+
+## Wording
+
+Short, plain and calm. Humor belongs in names and rare moments, never in errors.
+
+- Say what happened and what to do next.
+- Buttons name the action: “Start match”, “Delete player”. Never “OK” or “Submit”.
+- Use the same word everywhere: visit, leg, set, checkout, bust, treble, double.
+- Empty states invite action: “No matches yet. Play one and your average shows up here.”
+- Do not praise ordinary visits. Only a 180, a won leg and a personal best get a reaction.
+
+## App icon
+
+A steel square with an eaten rust edge rising across the lower part and a single dart crossing it. No lettering. Check it at 16 px.
+
+## Check before finishing
+
+Run the app and take screenshots in dark and light mode of:
+
+- 501, about 250, and a checkout below 60, for two players,
+- all voice strip states and the “14 or 40?” question,
+- bust, 180 and leg won,
+- one, three and eight players,
+- 800 × 600, half a 1440p screen, portrait and full-screen 4K,
+- a 25-character player name with Czech diacritics,
+- empty statistics and statistics with 100 matches.
+
+For each one, answer: Is it obvious in one second whose turn it is and how many are left? Is all game text readable at normal viewing distance? Does anything compete with the score? If so, remove it.
