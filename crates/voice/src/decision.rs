@@ -80,7 +80,7 @@ pub fn decide(
     }
     // Answers to a question are never themselves confirmed: a doubtful
     // "yes" is ignored and the question stays open.
-    let is_answer = matches!(expect, Expect::Confirm)
+    let is_answer = matches!(expect, Expect::Confirm | Expect::Either { .. })
         || matches!(meaning, Utterance::Command(Command::Yes | Command::No));
     if conf >= thresholds.confirm && !is_answer {
         Decision::Confirm(meaning)

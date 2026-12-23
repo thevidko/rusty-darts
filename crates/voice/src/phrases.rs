@@ -117,6 +117,12 @@ pub const ALL_COMMANDS: [Command; 7] = [
     Command::Resume,
 ];
 
+/// Extra words that answer a count question: "none" for 0 (darts at a
+/// double) and the ordinals for "which dart finished it?" (1–3). They are
+/// not totals, so they live beside the phrase table, vocabulary-checked
+/// like everything else.
+pub const COUNT_WORDS: [(&str, u8); 4] = [("none", 0), ("first", 1), ("second", 2), ("third", 3)];
+
 /// Every dart a player can call.
 pub fn all_darts() -> Vec<Dart> {
     let mut darts = vec![Dart::Miss, Dart::OuterBull, Dart::Bull];
@@ -188,6 +194,8 @@ impl VocabularyReport {
 pub struct PhraseBook {
     by_phrase: BTreeMap<String, Utterance>,
     by_meaning: BTreeMap<Utterance, Vec<String>>,
+    /// [`COUNT_WORDS`] the model knows.
+    count_words: BTreeMap<String, u8>,
 }
 
 impl PhraseBook {
@@ -240,10 +248,16 @@ impl PhraseBook {
             }
             by_meaning.insert(entry.meaning, kept);
         }
+        let count_words = COUNT_WORDS
+            .iter()
+            .filter(|(w, _)| usable(w, &mut report))
+            .map(|(w, n)| (w.to_string(), *n))
+            .collect();
         (
             Self {
                 by_phrase,
                 by_meaning,
+                count_words,
             },
             report,
         )
@@ -263,6 +277,19 @@ impl PhraseBook {
             .get(&meaning)
             .map(Vec::as_slice)
             .unwrap_or(&[])
+    }
+
+    /// The number a count word ("none", "first" …) stands for.
+    pub fn count_word(&self, text: &str) -> Option<u8> {
+        self.count_words.get(&normalize(text)).copied()
+    }
+
+    /// The known count words for `n`, e.g. "first" for 1.
+    pub fn count_words_for(&self, n: u8) -> impl Iterator<Item = &str> {
+        self.count_words
+            .iter()
+            .filter(move |(_, v)| **v == n)
+            .map(|(w, _)| w.as_str())
     }
 
     /// Every distinct word used by any phrase (before vocabulary filtering
@@ -395,6 +422,17 @@ mod tests {
             Some(Utterance::Dart(Dart::Treble(10)))
         );
         assert!(report.unavailable.is_empty());
+    }
+
+    #[test]
+    fn count_words_are_checked_too() {
+        let book = PhraseBook::full();
+        assert_eq!(book.count_word("Second"), Some(2));
+        assert_eq!(book.count_words_for(0).collect::<Vec<_>>(), ["none"]);
+        let (book, report) = PhraseBook::build(|w| w != "third");
+        assert!(report.missing_words.contains("third"));
+        assert_eq!(book.count_word("third"), None);
+        assert_eq!(book.count_word("first"), Some(1));
     }
 
     #[test]

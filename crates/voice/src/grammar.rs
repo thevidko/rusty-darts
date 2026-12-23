@@ -18,9 +18,13 @@ pub enum Expect {
     Dart { remaining: Option<u16> },
     /// "yes" or "no" after "Sixty?".
     Confirm,
-    /// A count from 0 to `max`, e.g. darts at a double or the dart that
-    /// finished the leg (1 to `max`). Spoken as plain numbers.
+    /// A count from `min` to `max`, e.g. darts at a double (0 to `max`,
+    /// also "none") or the dart that finished the leg (1 to `max`, also
+    /// "first", "second", "third").
     Count { min: u8, max: u8 },
+    /// "14 or 40?": one of two easily confused totals, or yes (the first,
+    /// the guess) or no (neither).
+    Either { first: u16, second: u16 },
 }
 
 /// Commands always available while scoring.
@@ -49,6 +53,10 @@ pub fn is_valid(meaning: Utterance, expect: Expect) -> bool {
             (u16::from(min)..=u16::from(max)).contains(&t)
         }
         (Expect::Count { .. }, Utterance::Command(c)) => matches!(c, Command::Undo),
+        (Expect::Either { first, second }, Utterance::Total(t)) => t == first || t == second,
+        (Expect::Either { .. }, Utterance::Command(c)) => {
+            matches!(c, Command::Yes | Command::No | Command::Undo)
+        }
         _ => false,
     }
 }
@@ -104,18 +112,24 @@ pub fn hearable_meanings(expect: Expect) -> Vec<Utterance> {
 }
 
 /// The phrase list for the recognizer in state `expect`. In a [`Expect::Count`]
-/// state only the plain number words are offered, not "no score" or "ton".
+/// state only the plain number words and the count words ("none" for 0,
+/// "first" … "third" when the count starts at 1) are offered, not "no
+/// score" or "ton".
 pub fn grammar(book: &PhraseBook, expect: Expect) -> Vec<String> {
     let mut phrases = Vec::new();
     for meaning in hearable_meanings(expect) {
         let forms = book.phrases_for(meaning);
         match (expect, meaning) {
-            (Expect::Count { .. }, Utterance::Total(0)) => {
-                phrases.extend(forms.iter().filter(|f| *f == "zero").cloned());
-                phrases.push("none".to_string());
-            }
-            (Expect::Count { .. }, Utterance::Total(_)) => {
-                phrases.extend(forms.first().cloned());
+            (Expect::Count { min, .. }, Utterance::Total(n)) => {
+                if n == 0 {
+                    phrases.extend(forms.iter().filter(|f| *f == "zero").cloned());
+                } else {
+                    phrases.extend(forms.first().cloned());
+                }
+                let n = n as u8;
+                if n == 0 || min >= 1 {
+                    phrases.extend(book.count_words_for(n).map(String::from));
+                }
             }
             _ => phrases.extend(forms.iter().cloned()),
         }
@@ -127,8 +141,12 @@ pub fn grammar(book: &PhraseBook, expect: Expect) -> Vec<String> {
 /// for anything that is not exactly one phrase of the grammar.
 pub fn interpret(book: &PhraseBook, text: &str, expect: Expect) -> Option<Utterance> {
     let normalized = crate::phrases::normalize(text);
-    if matches!(expect, Expect::Count { min: 0, .. }) && normalized == "none" {
-        return Some(Utterance::Total(0));
+    if let Expect::Count { min, max } = expect
+        && let Some(n) = book.count_word(&normalized)
+        && (min..=max).contains(&n)
+        && (n == 0 || min >= 1)
+    {
+        return Some(Utterance::Total(u16::from(n)));
     }
     book.parse(&normalized)
 }
@@ -217,9 +235,34 @@ mod tests {
         let g = grammar(&book, Expect::Count { min: 0, max: 3 });
         assert_eq!(g, ["zero", "none", "one", "two", "three", "undo"]);
         let g = grammar(&book, Expect::Count { min: 1, max: 3 });
-        assert_eq!(g, ["one", "two", "three", "undo"]);
+        assert_eq!(
+            g,
+            ["one", "first", "two", "second", "three", "third", "undo"]
+        );
         let count = Expect::Count { min: 0, max: 3 };
         assert_eq!(interpret(&book, "none", count), Some(Utterance::Total(0)));
         assert_eq!(interpret(&book, "two", count), Some(Utterance::Total(2)));
+        assert_eq!(interpret(&book, "second", count), None, "not a dart order");
+        let which = Expect::Count { min: 2, max: 3 };
+        assert_eq!(interpret(&book, "third", which), Some(Utterance::Total(3)));
+        assert_eq!(interpret(&book, "first", which), None);
+    }
+
+    #[test]
+    fn either_of_two_totals() {
+        let book = PhraseBook::full();
+        let e = Expect::Either {
+            first: 14,
+            second: 40,
+        };
+        let g = grammar(&book, e);
+        for p in ["fourteen", "forty", "yes", "no", "undo"] {
+            assert!(g.contains(&p.to_string()), "{p}");
+        }
+        assert!(!g.contains(&"sixty".to_string()));
+        assert!(is_valid(Utterance::Total(40), e));
+        assert!(!is_valid(Utterance::Total(41), e));
+        assert!(is_valid(Utterance::Command(Command::No), e));
+        assert!(!is_valid(Utterance::Command(Command::Bust), e));
     }
 }
