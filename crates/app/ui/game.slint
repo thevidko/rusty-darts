@@ -67,10 +67,10 @@ component RustFill inherits Rectangle {
     in property <bool> full;
     in property <duration> duration;
     in property <string> edge-fill;
-    in property <string> edge-line;
     property <float> shown: full ? 1.0 : level;
-    animate shown { duration: root.duration; easing: ease-out; }
-    property <length> edge-h: Math.max(4px, root.height * 0.03);
+    animate shown { duration: root.duration; easing: Theme.ease-rise; }
+    property <length> edge-h: Math.max(8px, root.height * 0.04);
+    property <length> rim: Math.max(1.5px, root.height * 0.003);
     property <length> fill-h: shown * root.height;
 
     solid := Rectangle {
@@ -78,6 +78,23 @@ component RustFill inherits Rectangle {
         height: root.fill-h;
         width: parent.width;
         background: Theme.rust;
+    }
+    // The rim: the same eaten shape a little higher, in rust-edge, so the
+    // edge reads as the oxidised border of the metal, not as a drawn line.
+    Path {
+        visible: root.shown > 0.0005 && root.shown < 0.999;
+        x: 0;
+        y: solid.y - root.edge-h + 1px - root.rim;
+        width: parent.width;
+        height: root.edge-h;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 1000;
+        viewbox-height: 100;
+        fit: fill;
+        commands: root.edge-fill;
+        fill: Theme.rust-edge;
+        stroke-width: 0;
     }
     Path {
         visible: root.shown > 0.0005;
@@ -93,23 +110,6 @@ component RustFill inherits Rectangle {
         commands: root.edge-fill;
         fill: Theme.rust;
         stroke-width: 0;
-    }
-    Path {
-        visible: root.shown > 0.0005 && root.shown < 0.999;
-        x: 0;
-        y: solid.y - root.edge-h + 1px;
-        width: parent.width;
-        height: root.edge-h;
-        viewbox-x: 0;
-        viewbox-y: 0;
-        viewbox-width: 1000;
-        viewbox-height: 100;
-        fit: fill;
-        commands: root.edge-line;
-        fill: transparent;
-        stroke: Theme.rust-edge;
-        stroke-width: Math.max(1.5px, root.edge-h * 0.12);
-        stroke-line-join: round;
     }
 }
 
@@ -220,7 +220,7 @@ export component PlayerPanel inherits Rectangle {
     // A won leg, set or match replaces the panel content with words.
     property <bool> hide-content: show-banner && (banner.kind == BannerKind.leg || banner.kind == BannerKind.set || banner.kind == BannerKind.match);
     property <length> score-size: focused ? layout.active-score : layout.other-score;
-    animate score-size { delay: Theme.swap-delay; duration: Theme.swap; easing: ease-in-out; }
+    animate score-size { delay: Theme.swap-delay; duration: Theme.swap; easing: Theme.ease-swap; }
     property <length> pad: Math.max(Theme.s12, layout.name * 0.5);
     property <length> row-label-size: Math.min(layout.name, root.height * 0.32);
     property <length> row-small: Math.min(layout.small, root.height * 0.22);
@@ -237,7 +237,6 @@ export component PlayerPanel inherits Rectangle {
         full: root.full;
         duration: root.level-duration;
         edge-fill: root.data.edge-fill;
-        edge-line: root.data.edge-line;
     }
 
     // Turn marker: a solid bar across the top of the active panel (shape,
@@ -729,7 +728,7 @@ export component GameScreen inherits Rectangle {
         height: root.layout.arrangement <= 1 ? root.body-h
             : root.layout.arrangement == 2 ? (p.slot == 0 ? root.body-h : root.body-h / Math.max(1, root.n - 1))
             : (p.slot == 0 ? root.body-h * root.layout.active-share : root.body-h * (1 - root.layout.active-share) / Math.max(1, root.n - 1));
-        animate x, y, width, height { delay: Theme.swap-delay; duration: Theme.swap; easing: ease-in-out; }
+        animate x, y, width, height { delay: Theme.swap-delay; duration: Theme.swap; easing: Theme.ease-swap; }
     }
 
     // Thin seams between rows so stacked panels with equal rust stay apart.

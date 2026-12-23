@@ -59,4 +59,9 @@ export global Theme {
     out property <duration> swap-delay: reduced-motion ? 0ms : 400ms;
     out property <duration> fall: reduced-motion ? 0ms : 250ms;
     out property <duration> fade: reduced-motion ? 0ms : 150ms;
+    // Easing curves. Rises decelerate long and soft (out-expo-like) so the
+    // rust settles rather than stops; swaps accelerate and decelerate evenly.
+    out property <easing> ease-rise: cubic-bezier(0.16, 1, 0.3, 1);
+    out property <easing> ease-swap: cubic-bezier(0.65, 0, 0.35, 1);
+    out property <easing> ease-fade: cubic-bezier(0.33, 1, 0.68, 1);
 }

@@ -554,7 +554,6 @@ fn panel_data(p: &view::PanelView, slot: usize) -> PanelData {
         sets: i32::from(p.sets),
         darts: p.darts_in_leg as i32,
         edge_fill: ss(&p.edge.fill),
-        edge_line: ss(&p.edge.line),
     }
 }
 
