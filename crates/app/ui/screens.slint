@@ -42,19 +42,100 @@ component Page inherits Rectangle {
     }
 }
 
+// One unfinished match on the home screen: what it is, where it stands,
+// when it was last played; Continue, or Discard after a question.
+component OpenMatchRow inherits Rectangle {
+    in property <RecentRow> info;
+    in property <bool> asking;
+    callback continue-match();
+    callback ask();
+    callback discard();
+    callback keep();
+    public function focus-continue() { cont.grab-focus(); }
+    in property <int> focus-request;
+    changed focus-request => { cont.grab-focus(); }
+    min-height: body.preferred-height;
+    body := VerticalLayout {
+        spacing: Theme.s8;
+        padding-top: Theme.s8;
+        padding-bottom: Theme.s8;
+        HorizontalLayout {
+            spacing: Theme.s12;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: root.info.title;
+                    font-size: Theme.size-body;
+                    font-weight: Theme.semibold;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                Muted { text: root.info.detail; wrap: no-wrap; overflow: elide; }
+            }
+            Text {
+                text: Strings.last-played(root.info.date);
+                font-size: Theme.size-small;
+                color: Theme.text-muted;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+            if !root.asking: Button {
+                text: Strings.discard;
+                kind: ButtonKind.quiet;
+                clicked => { root.ask(); }
+            }
+            cont := Button {
+                text: Strings.continue;
+                clicked => { root.continue-match(); }
+            }
+        }
+        // Asked in place: nothing is deleted, the match is ended as stopped.
+        if root.asking: HorizontalLayout {
+            spacing: Theme.s8;
+            Text {
+                text: Strings.discard-question;
+                font-size: Theme.size-small;
+                color: Theme.text;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: Strings.discard-match;
+                init => { self.grab-focus(); }
+                clicked => { root.discard(); }
+            }
+            Button {
+                text: Strings.keep;
+                kind: ButtonKind.quiet;
+                clicked => { root.keep(); }
+            }
+        }
+    }
+}
+
 export component HomeScreen inherits Page {
-    in property <bool> can-continue;
-    in property <string> continue-detail;
+    in property <[RecentRow]> open-matches;
     in property <bool> can-play-again;
     in property <string> play-again-detail;
     in property <[RecentRow]> recent;
-    callback continue-match();
+    callback continue-match(string);
+    callback discard-match(string);
     callback play-again();
     callback new-match();
     callback open-players();
     callback open-statistics();
     callback open-settings();
-    public function focus-primary() { primary.grab-focus(); }
+    // The unfinished match being asked about, if any.
+    in-out property <string> asking-id;
+    // Bumped to focus the first row's Continue.
+    property <int> focus-tick;
+    // An unfinished match comes first: focus its Continue.
+    public function focus-primary() {
+        if root.open-matches.length > 0 { root.focus-tick += 1; } else { primary.grab-focus(); }
+    }
 
     // At start-up the window may not accept focus yet when the screen is
     // created; focus the main action once more right after.
@@ -74,32 +155,51 @@ export component HomeScreen inherits Page {
         font-size: Theme.size-display;
         color: Theme.text;
     }
+    if root.open-matches.length > 0: SectionTitle { text: Strings.unfinished-matches; }
+    // A long list scrolls on its own, so the page stays calm.
+    if root.open-matches.length > 0: Flickable {
+        property <length> row-h: 64px;
+        height: Math.min(list.preferred-height, self.row-h * 3.5);
+        content-height: list.preferred-height;
+        content-width: self.width;
+        interactive: list.preferred-height > self.height;
+        list := VerticalLayout {
+            width: parent.width;
+            spacing: 0;
+            // Room for the focus outline of the buttons on the right.
+            padding-right: Theme.s4;
+            for m[i] in root.open-matches: VerticalLayout {
+                if i > 0: Rectangle { height: 1px; background: Theme.plate; }
+                OpenMatchRow {
+                    info: m;
+                    focus-request: i == 0 ? root.focus-tick : 0;
+                    asking: root.asking-id == m.id;
+                    continue-match => { root.continue-match(m.id); }
+                    ask => { root.asking-id = m.id; }
+                    discard => { root.asking-id = ""; root.discard-match(m.id); }
+                    keep => { root.asking-id = ""; self.focus-continue(); }
+                }
+            }
+        }
+    }
     VerticalLayout {
         spacing: Theme.s8;
         primary := Button {
             kind: ButtonKind.primary;
             font-size: Theme.size-large;
             min-height: 64px;
-            text: root.can-continue ? Strings.continue-match
-                : root.can-play-again ? Strings.play-again : Strings.new-match;
+            text: root.can-play-again ? Strings.play-again : Strings.new-match;
             clicked => {
-                if root.can-continue { root.continue-match(); }
-                else if root.can-play-again { root.play-again(); }
+                if root.can-play-again { root.play-again(); }
                 else { root.new-match(); }
             }
         }
-        if root.can-continue || root.can-play-again: Muted {
-            text: root.can-continue ? root.continue-detail : root.play-again-detail;
-        }
+        if root.can-play-again: Muted { text: root.play-again-detail; }
     }
     HorizontalLayout {
         spacing: Theme.s8;
         alignment: start;
-        if root.can-continue && root.can-play-again: Button {
-            text: Strings.play-again;
-            clicked => { root.play-again(); }
-        }
-        if root.can-continue || root.can-play-again: Button {
+        if root.can-play-again: Button {
             text: Strings.new-match;
             clicked => { root.new-match(); }
         }

@@ -17,6 +17,15 @@ export global Strings {
 
     // Home
     out property <string> continue-match: "Continue match";
+    out property <string> unfinished-matches: "Unfinished matches";
+    out property <string> continue: "Continue";
+    out property <string> discard: "Discard";
+    out property <string> discard-question: "End this match? It stays in your history as stopped.";
+    out property <string> discard-match: "End match";
+    out property <string> keep: "Keep";
+    public pure function legs-score(s: string) -> string { "legs " + s }
+    public pure function sets-score(s: string) -> string { "sets " + s }
+    public pure function last-played(date: string) -> string { date }
     out property <string> play-again: "Play again";
     out property <string> new-match: "New match";
     out property <string> recent-matches: "Recent matches";

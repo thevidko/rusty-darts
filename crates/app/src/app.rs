@@ -8,7 +8,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use darts_core::event::{
-    Game, InputSource, MatchConfig, MatchEnd, MatchFormat, PlayerEntry, PlayerId, PlayerKind,
+    Game, InputSource, MatchConfig, MatchEnd, MatchFormat, MatchId, PlayerEntry, PlayerId,
+    PlayerKind,
 };
 use darts_core::stats::{LiveStats, PlayerTotals};
 use darts_storage::{PlayerRecord, Store, StoreError, normalize_name};
@@ -246,25 +247,34 @@ pub fn show_home(ui: &AppWindow, app: &mut App) {
     app.flow = None;
     app.typed.clear();
     let s = ui.global::<Strings>();
-    // Continue match
-    let unfinished = app.store.unfinished_match().ok().flatten();
-    let mut can_continue = false;
-    if let Some(id) = unfinished
-        && let Ok(events) = app.store.match_events(id)
-        && let Ok(sess) = Session::resume(&events)
-    {
-        let st = sess.state();
-        let names: Vec<String> = st.config().players.iter().map(|p| p.name.clone()).collect();
-        let detail = format!(
-            "{} · {} · {}",
-            st.start_score(),
-            names_text(ui, &names),
-            s.invoke_leg_n(i32::from(st.current_leg().number) + 1)
-        );
-        ui.set_continue_detail(ss(detail));
-        can_continue = true;
-    }
-    ui.set_can_continue(can_continue);
+    // Unfinished matches, the most recently played first.
+    let open: Vec<RecentRow> = app
+        .store
+        .unfinished_matches()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| {
+            let detail = app
+                .store
+                .match_events(m.id)
+                .ok()
+                .and_then(|ev| Session::resume(&ev).ok())
+                .map(|sess| open_detail(ui, sess.state()))
+                .unwrap_or_default();
+            RecentRow {
+                id: ss(m.id.to_string()),
+                title: ss(format!(
+                    "{} · {}",
+                    m.start_score,
+                    names_text(ui, &m.players)
+                )),
+                detail: ss(detail),
+                date: ss(date_text(ui, m.last_played.0)),
+            }
+        })
+        .collect();
+    ui.set_open_matches(ModelRc::new(VecModel::from(open)));
+    ui.set_home_asking(SharedString::new());
     // Play again
     let setup = app
         .prefs
@@ -282,6 +292,8 @@ pub fn show_home(ui: &AppWindow, app: &mut App) {
         .recent_matches(8)
         .unwrap_or_default()
         .into_iter()
+        // Open matches are listed above, with Continue.
+        .filter(|m| m.closed)
         .map(|m| {
             let detail = match (m.winner, m.closed) {
                 (Some(w), _) => s
@@ -302,9 +314,43 @@ pub fn show_home(ui: &AppWindow, app: &mut App) {
             }
         })
         .collect();
-    ui.set_has_matches(!rows.is_empty());
+    ui.set_has_matches(app.store.recent_matches(1).is_ok_and(|r| !r.is_empty()));
     ui.set_recent(ModelRc::new(VecModel::from(rows)));
     ui.set_screen(Screen::Home);
+}
+
+/// "Leg 2 · 141 – 256 · legs 1–0" for an unfinished match; "Jiří won" when
+/// it was won but its summary never left.
+fn open_detail(ui: &AppWindow, st: &darts_core::x01::MatchState) -> String {
+    let s = ui.global::<Strings>();
+    let names: Vec<String> = st.config().players.iter().map(|p| p.name.clone()).collect();
+    if let Some(w) = st.winner() {
+        return s.invoke_won_by(ss(&names[w])).to_string();
+    }
+    let n = names.len();
+    let sep = if n == 2 { " – " } else { " · " };
+    let scores = (0..n)
+        .map(|i| st.remaining(i).to_string())
+        .collect::<Vec<_>>()
+        .join(sep);
+    let mut parts = vec![
+        s.invoke_leg_n(i32::from(st.current_leg().number) + 1)
+            .to_string(),
+        scores,
+    ];
+    let played =
+        st.legs_won_in_set().iter().any(|&l| l > 0) || st.sets_won().iter().any(|&l| l > 0);
+    if n > 1 && played {
+        let joined = |v: &[u8]| v.iter().map(u8::to_string).collect::<Vec<_>>().join("–");
+        if st.config().format.sets_to_win.is_some() {
+            parts.push(s.invoke_sets_score(ss(joined(st.sets_won()))).to_string());
+        }
+        parts.push(
+            s.invoke_legs_score(ss(joined(st.legs_won_in_set())))
+                .to_string(),
+        );
+    }
+    parts.join(" · ")
 }
 
 /// Drops players that no longer exist or are archived.
@@ -528,8 +574,13 @@ pub fn play_again(ui: &AppWindow, app: &mut App) {
     }
 }
 
-pub fn continue_match(ui: &AppWindow, app: &mut App) {
-    let Some(id) = app.store.unfinished_match().ok().flatten() else {
+fn parse_match_id(s: &str) -> Option<MatchId> {
+    s.parse().ok()
+}
+
+/// Continues the unfinished match `id` (home screen list, crash resume).
+pub fn continue_match(ui: &AppWindow, app: &mut App, id: &str) {
+    let Some(id) = parse_match_id(id) else {
         show_home(ui, app);
         return;
     };
@@ -548,6 +599,35 @@ pub fn continue_match(ui: &AppWindow, app: &mut App) {
             show_home(ui, app);
         }
     }
+}
+
+/// Continues the most recently started unfinished match, if any.
+pub fn continue_latest(ui: &AppWindow, app: &mut App) {
+    match app.store.unfinished_match().ok().flatten() {
+        Some(id) => continue_match(ui, app, &id.to_string()),
+        None => show_home(ui, app),
+    }
+}
+
+/// Ends the unfinished match `id` from the home screen. Nothing is
+/// deleted: a `MatchEnded` event closes it (abandoned, or completed when it
+/// was already won).
+pub fn discard_match(ui: &AppWindow, app: &mut App, id: &str) {
+    if let Some(id) = parse_match_id(id)
+        && let Ok(events) = app.store.match_events(id)
+        && let Ok(mut s) = Session::resume(&events)
+        && s.state().closed().is_none()
+    {
+        let end = if s.state().winner().is_some() {
+            MatchEnd::Completed
+        } else {
+            MatchEnd::Abandoned
+        };
+        if let Err(e) = s.end(&app.store, &mut app.src, end) {
+            eprintln!("rusty-darts: could not discard match {id}: {e}");
+        }
+    }
+    show_home(ui, app);
 }
 
 // ---------------------------------------------------------------------------
@@ -1385,8 +1465,11 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
     on!(ui, shared, on_go_home, |ui, app| show_home(&ui, app));
     on!(ui, shared, on_new_match, |ui, app| open_new_match(&ui, app));
     on!(ui, shared, on_play_again, |ui, app| play_again(&ui, app));
-    on!(ui, shared, on_continue_match, |ui, app| continue_match(
-        &ui, app
+    on!(ui, shared, on_continue_match, |ui, app, id| continue_match(
+        &ui, app, &id
+    ));
+    on!(ui, shared, on_discard_match, |ui, app, id| discard_match(
+        &ui, app, &id
     ));
     on!(ui, shared, on_open_players, |ui, app| show_players(
         &ui, app

@@ -17,6 +17,8 @@ use crate::{AppWindow, Screen};
 pub const SCREENS: &[&str] = &[
     "empty-home",
     "home",
+    "home-many",
+    "home-discard",
     "new-match",
     "game-501",
     "game-250",
@@ -90,7 +92,7 @@ pub fn run_script(ui: &AppWindow, shared: &Shared, script: &str) -> anyhow::Resu
                 app::nm_add_player(ui, &mut shared.borrow_mut(), &name);
             }
             "start" => app::nm_start(ui, &mut shared.borrow_mut()),
-            "continue" => app::continue_match(ui, &mut shared.borrow_mut()),
+            "continue" => app::continue_latest(ui, &mut shared.borrow_mut()),
             "home" => app::show_home(ui, &mut shared.borrow_mut()),
             "key" => {
                 let k = match arg {
@@ -205,6 +207,29 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
                 app::start_match(ui, &mut a, setup(ids, 501, 3));
                 play(&mut a, &[100, 85]);
                 app::show_home(ui, &mut a);
+            }
+        }
+        "home-many" | "home-discard" => {
+            let mut a = shared.borrow_mut();
+            let mut ids = add_players(&mut a, &NAMES[..4]);
+            ids.extend(add_players(&mut a, &[LONG_NAME]));
+            let games: [(&[usize], u16, u8, &[u16]); 6] = [
+                (&[0, 1], 501, 3, &[100, 85, 140, 60]),
+                (&[0, 4], 301, 2, &[180, 60, 81, 60, 40, 100, 45]),
+                (&[1, 2, 3], 501, 1, &[60, 45, 100, 26]),
+                (&[0], 701, 1, &[140]),
+                (&[2, 3], 501, 2, &[]),
+                (&[0, 1, 2, 3], 301, 1, &[100, 100, 60, 81]),
+            ];
+            for (players, start, legs, totals) in games {
+                let s = setup(players.iter().map(|&i| ids[i]).collect(), start, legs);
+                app::start_match(ui, &mut a, s);
+                play(&mut a, totals);
+            }
+            app::show_home(ui, &mut a);
+            if screen == "home-discard" {
+                let first = a.store.unfinished_matches()?[0].id.to_string();
+                ui.set_home_asking(first.into());
             }
         }
         "new-match" => {

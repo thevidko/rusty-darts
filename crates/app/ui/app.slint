@@ -46,12 +46,14 @@ export component AppWindow inherits Window {
     in property <bool> double-prompts: true;
 
     // Home
-    in property <bool> can-continue;
-    in property <string> continue-detail;
+    in property <[RecentRow]> open-matches;
+    // The unfinished match whose Discard is being asked about.
+    in-out property <string> home-asking;
     in property <bool> can-play-again;
     in property <string> play-again-detail;
     in property <[RecentRow]> recent;
-    callback continue-match();
+    callback continue-match(string);
+    callback discard-match(string);
     callback play-again();
     callback new-match();
     callback go-home();
@@ -137,12 +139,13 @@ export component AppWindow inherits Window {
     in property <bool> has-matches;
 
     if root.screen == Screen.home: HomeScreen {
-        can-continue: root.can-continue;
-        continue-detail: root.continue-detail;
+        open-matches: root.open-matches;
+        asking-id <=> root.home-asking;
         can-play-again: root.can-play-again;
         play-again-detail: root.play-again-detail;
         recent: root.recent;
-        continue-match => { root.continue-match(); }
+        continue-match(id) => { root.continue-match(id); }
+        discard-match(id) => { root.discard-match(id); }
         play-again => { root.play-again(); }
         new-match => { root.new-match(); }
         open-players => { root.open-players(); }

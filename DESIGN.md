@@ -151,7 +151,9 @@ The final number is always readable within the animation time; the counting neve
 
 ## Other screens
 
-**Home.** One large primary action: “Play again” with the last setup, or “New match” on first run. An unfinished match comes first as “Continue match”. Below it, a short list of recent matches.
+**Home.** Unfinished matches come first, as a list, the most recently played on top. Each row shows the game and players (“501 · Jiří vs Honza”), where it stands (“Leg 2 · 141 – 256 · legs 1–0”) and when it was last played, with “Continue” and a quiet “Discard”. Discard asks in the row (“End this match? It stays in your history as stopped.” with “End match” and “Keep”) and then ends the match as stopped; nothing is deleted. More than three rows scroll inside the list, so the page stays calm at 800 × 600. With no unfinished match the list and its title are not shown. Keyboard focus starts on the first “Continue”.
+
+Then one large primary action: “Play again” with the last setup, or “New match” on first run. Below it, a short list of recent finished matches.
 
 **New match.** One screen, not a wizard. Players, game, legs, start. Remember the last choices. Everything beyond that sits under “More options”.
 
