@@ -131,6 +131,15 @@ pub struct PanelView {
     pub remaining: u16,
     /// Rust level: (start − remaining) / start, 0 to 1.
     pub level: f32,
+    /// Remaining score and rust level before this player's last visit in
+    /// the current leg (the same as now when there is none): where a
+    /// delayed count starts.
+    pub before: u16,
+    pub level_before: f32,
+    /// At the start of a leg, before anyone has thrown in it: the
+    /// remaining score the previous leg ended with (the same as now
+    /// otherwise). The panel holds it while the won leg's moment plays.
+    pub leg_before: u16,
     pub active: bool,
     pub route: RouteView,
     pub average: String,
@@ -192,6 +201,16 @@ pub fn game_view(state: &MatchState, chosen: &[PanelStat]) -> GameView {
         .enumerate()
         .map(|(i, p)| {
             let remaining = state.remaining(i);
+            let before = leg
+                .visits
+                .iter()
+                .rfind(|v| v.visit.player == i)
+                .map_or(remaining, |v| v.remaining_before);
+            let legs = state.legs();
+            let leg_before = match legs {
+                [.., prev, cur] if cur.visits.is_empty() => prev.remaining(i, start),
+                _ => remaining,
+            };
             let live = LiveStats::of(state, i);
             let route = if active == Some(i) {
                 let others = (0..n).filter(|&j| j != i).map(|j| state.remaining(j));
@@ -208,6 +227,9 @@ pub fn game_view(state: &MatchState, chosen: &[PanelStat]) -> GameView {
                 name: p.name.clone(),
                 remaining,
                 level: rust_level(start, remaining),
+                before,
+                level_before: rust_level(start, before),
+                leg_before,
                 active: active == Some(i),
                 route,
                 average: average_text(live.match_average),
@@ -401,6 +423,9 @@ mod tests {
             "only the active player gets a route"
         );
         assert_eq!(v.panels[0].remaining, 121);
+        assert_eq!(v.panels[0].before, 301);
+        assert_eq!(v.panels[1].before, 301);
+        assert_eq!(v.panels[0].leg_before, 121);
         assert_eq!(v.panels[0].last, Some(180));
         assert_eq!(v.panels[0].average, "180.0");
         assert_eq!(v.panels[1].average, "—");
@@ -508,5 +533,27 @@ mod tests {
         assert_eq!(v.legs[1].number, 2);
         assert_eq!(v.legs[1].winner, None);
         assert_eq!(v.legs[1].averages, vec!["45.0", "100.0"]);
+    }
+
+    #[test]
+    fn a_new_leg_remembers_where_the_last_one_ended() {
+        let mut src = TestSource::default();
+        let mut s = Session::start(&NoLog, &mut src, config(2, 301, 2)).unwrap();
+        for v in [
+            visit(0, 180, 3, Some(0)),
+            visit(1, 60, 3, Some(0)),
+            visit(0, 121, 3, Some(1)),
+        ] {
+            s.record(&NoLog, &mut src, v).unwrap();
+        }
+        let v = game_view(s.state(), &PanelStat::defaults());
+        assert_eq!((v.panels[0].remaining, v.panels[0].leg_before), (301, 0));
+        assert_eq!((v.panels[1].remaining, v.panels[1].leg_before), (301, 241));
+        // Once the new leg has a visit, there is nothing to hold.
+        s.record(&NoLog, &mut src, visit(1, 60, 3, Some(0)))
+            .unwrap();
+        let v = game_view(s.state(), &PanelStat::defaults());
+        assert_eq!(v.panels[1].leg_before, v.panels[1].remaining);
+        assert_eq!(v.panels[0].leg_before, 301);
     }
 }

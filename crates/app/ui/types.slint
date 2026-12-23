@@ -39,6 +39,14 @@ export struct PanelData {
     remaining: int,
     // Rust level, 0 (bare steel) to 1 (fully rusted).
     level: float,
+    // Remaining score and rust level before this player's last visit in
+    // the leg: where a count held back by a 180 starts.
+    count-from: int,
+    level-from: float,
+    // At a new leg: the remaining score and rust level the last leg ended
+    // with, held while the won leg's moment plays.
+    leg-from: int,
+    leg-level-from: float,
     active: bool,
     // 0 for the active (or focused) player, then the throwing order.
     slot: int,

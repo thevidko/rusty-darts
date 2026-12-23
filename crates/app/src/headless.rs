@@ -70,6 +70,18 @@ pub fn from_env() -> Option<Headless> {
     })
 }
 
+/// A headless window of the given size, for tests that need a real
+/// `AppWindow` (Slint globals, tokens) without a display.
+#[cfg(test)]
+pub fn for_tests(width: u32, height: u32) -> Headless {
+    Headless {
+        width,
+        height,
+        window: MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer),
+        now: Rc::new(Cell::new(Duration::ZERO)),
+    }
+}
+
 /// The key a script word stands for, as the game screen receives it.
 pub fn key_text(word: &str) -> String {
     use slint::platform::Key;

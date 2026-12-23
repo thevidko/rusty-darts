@@ -28,16 +28,36 @@ use crate::{
     SummaryPlayerData, Theme,
 };
 
-/// Timings in milliseconds for sequences run from Rust (DESIGN.md
-/// "Motion"). The animations themselves are Slint tokens in theme.slint.
+/// Timers for sequences run from Rust (DESIGN.md "Motion"). Every time is
+/// read from the motion tokens in theme.slint, the same ones the
+/// animations use, so Rust timers and Slint animations cannot drift apart.
 mod motion {
-    /// Rust rising to the top of a won leg (Theme.rise).
-    pub const RISE: u64 = 500;
+    use slint::ComponentHandle;
+
+    use crate::{AppWindow, BannerKind, Theme};
+
+    fn ms(v: f32) -> u64 {
+        v.max(0.0).round() as u64
+    }
+
+    /// When the visit's sequence is over, from recording: the moment's
+    /// words go then. With reduced motion, words stay a fixed while.
+    pub fn sequence(ui: &AppWindow, kind: BannerKind) -> u64 {
+        let t = ui.global::<Theme>();
+        if t.get_reduced_motion() && kind != BannerKind::Match {
+            return ms(t.get_words_still_ms());
+        }
+        ms(t.invoke_sequence_ms(kind))
+    }
+
     /// A won leg holds, flakes falling, before the rust falls away.
-    pub const LEG_HOLD: u64 = RISE + 800;
-    pub const BANNER: u64 = 1500;
-    pub const TON_80: u64 = 1200;
-    pub const MATCH_TO_SUMMARY: u64 = 2400;
+    pub fn leg_hold(ui: &AppWindow) -> u64 {
+        let t = ui.global::<Theme>();
+        if t.get_reduced_motion() {
+            return ms(t.get_words_still_ms());
+        }
+        ms(t.get_leg_hold_ms())
+    }
 }
 
 /// How the panels should move after a change.
@@ -718,7 +738,7 @@ pub fn set_strip(ui: &AppWindow, kind: StripKind, value: i32) {
     });
 }
 
-fn panel_data(p: &view::PanelView, slot: usize, pulse: (i32, BannerKind)) -> PanelData {
+fn panel_data(p: &view::PanelView, start: u16, slot: usize, pulse: (i32, BannerKind)) -> PanelData {
     let stats: Vec<UiStat> = p
         .stats
         .iter()
@@ -745,6 +765,10 @@ fn panel_data(p: &view::PanelView, slot: usize, pulse: (i32, BannerKind)) -> Pan
         name: ss(&p.name),
         remaining: i32::from(p.remaining),
         level: p.level,
+        count_from: i32::from(p.before),
+        level_from: p.level_before,
+        leg_from: i32::from(p.leg_before),
+        leg_level_from: view::rust_level(start, p.leg_before),
         active: p.active,
         slot: slot as i32,
         route: strings_model(p.route.targets.clone()),
@@ -780,6 +804,9 @@ pub fn refresh_game(ui: &AppWindow, app: &mut App, anim: Anim) {
     let state = session.state();
     let v = game_view(state, &app.prefs.panel_stats);
     // Set before the panels change: Slint picks durations from it.
+    if anim != Anim::Record && anim != Anim::Leg {
+        ui.set_sequence(BannerKind::None);
+    }
     ui.set_motion(match anim {
         Anim::Instant => MotionKind::Instant,
         Anim::Record => MotionKind::Record,
@@ -797,7 +824,7 @@ pub fn refresh_game(ui: &AppWindow, app: &mut App, anim: Anim) {
                 .get(p.index)
                 .copied()
                 .unwrap_or((0, BannerKind::None));
-            panel_data(p, (p.index + n - focus) % n, pulse)
+            panel_data(p, v.start, (p.index + n - focus) % n, pulse)
         })
         .collect();
     if app.panels.row_count() == rows.len() {
@@ -1255,6 +1282,9 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
     let sets_after: u32 = st.sets_won().iter().map(|&s| u32::from(s)).sum();
     let match_won = st.winner().is_some();
     let name = st.config().players[player].name.clone();
+    // A visit during an earlier visit's sequence: that one jumps to its
+    // end (its words go, a won leg's rust lets go) and this one plays.
+    ui.set_flash_player(-1);
     // The statistics overlay closes by itself on the next visit; the
     // keypad slides back unless pinned.
     app.stats_open = false;
@@ -1278,39 +1308,26 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
         leg_won_motion(ui, shared, app, player, &name, kind);
         return;
     }
-    if bust {
-        // Shake, rust jump and the word: all in Slint, on the panel's
-        // moment clock.
-        pulse(app, player, BannerKind::Bust);
-        refresh_game(ui, app, Anim::Record);
-        show_banner(
-            ui,
-            &shared,
-            app,
-            BannerKind::Bust,
-            player,
-            &name,
-            motion::BANNER,
-        );
-        return;
-    }
-    if points == Some(180) {
-        pulse(app, player, BannerKind::TonEighty);
+    // Shake, rust jump and words, the 180 burst and its exit: all in Slint,
+    // on the panel's moment clock. The swap waits for the whole sequence.
+    let moment = if bust {
+        BannerKind::Bust
+    } else if points == Some(180) {
+        BannerKind::TonEighty
+    } else {
+        BannerKind::None
+    };
+    ui.set_sequence(moment);
+    if moment != BannerKind::None {
+        pulse(app, player, moment);
     }
     refresh_game(ui, app, Anim::Record);
-    if points == Some(180) {
-        show_banner(
-            ui,
-            &shared,
-            app,
-            BannerKind::TonEighty,
-            player,
-            &name,
-            motion::TON_80,
-        );
-    } else {
+    if moment == BannerKind::None {
         app.banner_token += 1;
         ui.set_banner(BannerData::default());
+    } else {
+        let ms = motion::sequence(ui, moment);
+        show_banner(ui, &shared, app, moment, player, &name, ms);
     }
 }
 
@@ -1354,24 +1371,24 @@ fn leg_won_motion(
     kind: BannerKind,
 ) {
     let reduced = app.prefs.reduced_motion;
-    let hold = if reduced {
-        motion::BANNER
-    } else {
-        motion::LEG_HOLD
-    };
-    // Rust fills the winner's panel, flakes fall off as it holds, then it
-    // falls away to bare steel.
+    let hold = motion::leg_hold(ui);
+    // Rust fills the winner's panel, flakes fall off as it holds, the words
+    // fade, the rust falls away to bare steel and the new leg fades in.
+    ui.set_sequence(kind);
     pulse(app, player, kind);
     refresh_game(ui, app, Anim::Leg);
     if !reduced {
         ui.set_flash_player(player as i32);
     }
-    let hold_total = if kind == BannerKind::Match {
-        motion::MATCH_TO_SUMMARY
-    } else {
-        hold
-    };
-    show_banner(ui, &shared, app, kind, player, name, hold_total);
+    show_banner(
+        ui,
+        &shared,
+        app,
+        kind,
+        player,
+        name,
+        motion::sequence(ui, kind),
+    );
     if app.freeze {
         return;
     }
@@ -1380,13 +1397,16 @@ fn leg_won_motion(
     let shared2 = shared.clone();
     slint::Timer::single_shot(Duration::from_millis(hold), move || {
         let Some(ui) = weak.upgrade() else { return };
-        ui.set_motion(MotionKind::LegClear);
-        ui.set_flash_player(-1);
-        let _ = &shared2;
+        // Only if nothing happened since (a visit or an undo settles it).
+        if shared2.try_borrow().is_ok_and(|a| a.banner_token == token) {
+            ui.set_motion(MotionKind::LegClear);
+            ui.set_flash_player(-1);
+        }
     });
     if kind == BannerKind::Match {
         let weak = ui.as_weak();
-        slint::Timer::single_shot(Duration::from_millis(motion::MATCH_TO_SUMMARY), move || {
+        let to_summary = motion::sequence(ui, BannerKind::Match);
+        slint::Timer::single_shot(Duration::from_millis(to_summary), move || {
             let Some(ui) = weak.upgrade() else { return };
             let Ok(mut app) = shared.try_borrow_mut() else {
                 return;
@@ -1804,6 +1824,36 @@ mod tests {
         assert_eq!(numpad_key(&k(Key::Delete)), Some(k(Key::Backspace)));
         assert_eq!(numpad_key("5"), None);
         assert_eq!(numpad_key("u"), None);
+    }
+
+    /// Rust's timers and Slint's swap delays come from the same tokens, and
+    /// each visit's sequence ends before the swap starts (DESIGN.md
+    /// "Motion"). One test: Slint's platform is set once per process.
+    #[test]
+    fn sequence_timings_come_from_the_motion_tokens() {
+        let h = crate::headless::for_tests(800, 600);
+        h.install().unwrap();
+        let ui = AppWindow::new().unwrap();
+        let t = ui.global::<Theme>();
+        let swap = |k| t.invoke_swap_delay_ms(k).round() as u64;
+        // ms from recording until the swap starts.
+        assert_eq!(swap(BannerKind::None), 520);
+        assert_eq!(swap(BannerKind::Bust), 1000);
+        assert_eq!(swap(BannerKind::TonEighty), 1420);
+        assert_eq!(swap(BannerKind::Leg), 1770);
+        // Rust takes a moment's words away when its exit is over: just
+        // before the swap, never after it has started.
+        for k in [BannerKind::Bust, BannerKind::TonEighty, BannerKind::Leg] {
+            assert_eq!(motion::sequence(&ui, k) + 100, swap(k), "{k:?}");
+        }
+        // The count and rust settle before an ordinary visit's swap.
+        assert!(t.get_count_ms().max(t.get_rise_ms()) < swap(BannerKind::None) as f32);
+        assert_eq!(motion::leg_hold(&ui), 1220);
+        assert_eq!(motion::sequence(&ui, BannerKind::Match), 2400);
+        // Reduced motion: the turn swaps at once; words stay 1.5 s.
+        t.set_reduced_motion(true);
+        assert_eq!(swap(BannerKind::TonEighty), 0);
+        assert_eq!(motion::sequence(&ui, BannerKind::Bust), 1500);
     }
 
     #[test]

@@ -89,6 +89,7 @@ export component AppWindow inherits Window {
     in property <BannerData> banner;
     in property <int> flash-player: -1;
     in property <MotionKind> motion;
+    in property <BannerKind> sequence;
     in property <bool> uses-sets;
     in property <bool> keypad-open;
     in property <bool> keypad-pinned;
@@ -191,6 +192,7 @@ export component AppWindow inherits Window {
         banner: root.banner;
         flash-player: root.flash-player;
         motion: root.motion;
+        sequence: root.sequence;
         uses-sets: root.uses-sets;
         keypad-open: root.keypad-open;
         keypad-pinned: root.keypad-pinned;

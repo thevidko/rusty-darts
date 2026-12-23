@@ -27,6 +27,14 @@ global Ease {
     public pure function in-cubic(x: float) -> float {
         x * x * x
     }
+    // Fast first, then slowing into place: close to Theme.ease-count, for
+    // a count driven by the moment clock.
+    public pure function out-quart(x: float) -> float {
+        1 - (1 - x) * (1 - x) * (1 - x) * (1 - x)
+    }
+    public pure function in-out-cubic(x: float) -> float {
+        x < 0.5 ? 4 * x * x * x : 1 - (2 - 2 * x) * (2 - 2 * x) * (2 - 2 * x) / 2
+    }
     // Overshoots past 1 by an amount set by `k` and settles at 1.
     public pure function back(x: float, k: float) -> float {
         1 + (k + 1) * (x - 1) * (x - 1) * (x - 1) + k * (x - 1) * (x - 1)
@@ -97,12 +105,15 @@ component RustFill inherits Rectangle {
     // Rising: settle with a small overshoot. Falling: ease out.
     in property <bool> overshoot;
     in property <string> edge-fill;
+    // When 0 or more, the level shown instead of the animated one (a 180
+    // holds the rise back and drives it from the moment clock).
+    in property <float> held: -1;
     property <float> target: full ? 1.0 : level;
     property <float> eased: target;
     animate eased { duration: root.duration; easing: root.overshoot ? Theme.ease-rise : Theme.ease-fall; }
     // The overshoot and the bump never take the rust past the panel or
     // below bare steel.
-    property <float> base: clamp(eased, 0, 1);
+    property <float> base: clamp(held >= 0 ? held : eased, 0, 1);
     property <float> shown: clamp(base + (1 - base) * bump, 0, 1);
     property <length> edge-h: Math.max(8px, root.height * 0.04);
     property <length> rim: Math.max(1.5px, root.height * 0.003);
@@ -281,6 +292,9 @@ export component PlayerPanel inherits Rectangle {
     in property <PanelData> data;
     in property <LayoutData> layout;
     in property <bool> full;
+    // Another player's won leg is holding: keep the last leg's score and
+    // rust until its rust falls away, then clear with it.
+    in property <bool> leg-held;
     in property <MotionKind> motion;
     in property <BannerData> banner;
     in property <QuestionData> question;
@@ -339,18 +353,40 @@ export component PlayerPanel inherits Rectangle {
         : ms < Theme.bust-rust-up-ms ? Ease.out-cubic(Ease.window(ms, 0, Theme.bust-rust-up-ms))
         : 1 - Ease.back(Ease.window(ms, Theme.bust-rust-up-ms, Theme.bust-rust-down-ms), Theme.back-overshoot);
     property <float> word-t: Ease.window(ms, 0, Theme.bust-word-ms);
+    // ...then fades out before the turn moves on. With reduced motion the
+    // word stays until Rust takes it away.
+    property <float> bust-out: busting && !Theme.reduced-motion ? Ease.window(ms, Theme.bust-out-at-ms, Theme.bust-out-ms) : 0;
+
+    property <bool> show-banner: banner.kind != BannerKind.none && banner.player == data.index;
+
+    // 180: the burst covers the panel; on its exit it shrinks into the
+    // score's place and fades while the score counts down under it and the
+    // rust rises. Until then the count is held back at its old value.
+    property <bool> ton-shown: show-banner && banner.kind == BannerKind.ton-eighty;
+    property <bool> ton-holding: ton-shown && bursting && !Theme.reduced-motion;
+    property <float> ton-out: ton-holding ? Ease.window(ms, Theme.ton-out-at-ms, Theme.ton-out-ms) : 0;
 
     // Count: the remaining score counts to its new value, fast first and
     // slowing into place; back up after an undo.
-    property <float> shown-score: data.remaining;
-    animate shown-score {
-        duration: root.motion == MotionKind.record ? Theme.count : root.motion == MotionKind.undo ? Theme.count-back : 0ms;
+    property <float> counted: leg-held ? data.leg-from : data.remaining;
+    animate counted {
+        duration: root.motion == MotionKind.record ? Theme.count
+            : root.motion == MotionKind.undo || root.motion == MotionKind.leg-clear ? Theme.count-back : 0ms;
         easing: Theme.ease-count;
     }
+    property <float> shown-score: ton-holding
+        ? data.count-from + (data.remaining - data.count-from) * Ease.out-quart(ton-out)
+        : counted;
 
-    property <bool> show-banner: banner.kind != BannerKind.none && banner.player == data.index;
-    // A won leg, set or match replaces the panel content with words.
-    property <bool> hide-content: show-banner && (banner.kind == BannerKind.leg || banner.kind == BannerKind.set || banner.kind == BannerKind.match);
+    // A won leg or set: words over the full rust; they fade as the rust
+    // falls away, and the new leg's scores fade in. A won match keeps its
+    // words until the summary opens.
+    property <bool> leg-shown: show-banner && (banner.kind == BannerKind.leg || banner.kind == BannerKind.set || banner.kind == BannerKind.match);
+    property <bool> leg-exits: leg-shown && leg-moment && banner.kind != BannerKind.match && !Theme.reduced-motion;
+    property <float> leg-out: leg-exits ? Ease.window(ms, Theme.leg-hold-ms, Theme.leg-out-ms) : 0;
+    property <float> content-in: !leg-shown ? 1
+        : leg-exits ? Ease.out-cubic(Ease.window(ms, Theme.leg-content-in-at-ms, Theme.leg-content-in-ms)) : 0;
+    property <bool> hide-content: content-in <= 0;
     // The new active score grows into place with the swap spring.
     property <length> score-size: layout.other-score + (layout.active-score - layout.other-score) * focus-amount;
     property <length> pad: Math.max(Theme.s12, layout.name * 0.42);
@@ -382,7 +418,7 @@ export component PlayerPanel inherits Rectangle {
     accessible-label: data.name;
 
     RustFill {
-        level: root.data.level;
+        level: root.leg-held ? root.data.leg-level-from : root.data.level;
         full: root.full;
         bump: root.bump;
         duration: root.motion == MotionKind.record ? Theme.rise
@@ -392,6 +428,9 @@ export component PlayerPanel inherits Rectangle {
             : 0ms;
         overshoot: root.motion == MotionKind.record || root.motion == MotionKind.leg;
         edge-fill: root.data.edge-fill;
+        held: root.ton-holding
+            ? root.data.level-from + (root.data.level - root.data.level-from) * Ease.back(root.ton-out, Theme.back-overshoot * 0.6)
+            : -1;
     }
 
     if root.leg-moment: Flakes {
@@ -412,6 +451,7 @@ export component PlayerPanel inherits Rectangle {
 
     if root.big && !root.hide-content: VerticalLayout {
         x: root.shake-x;
+        opacity: root.content-in;
         width: parent.width;
         padding: root.pad;
         spacing: 0;
@@ -445,11 +485,13 @@ export component PlayerPanel inherits Rectangle {
         Rectangle {
             vertical-stretch: 1;
             ScoreDigits {
-                value: root.data.remaining;
+                value: root.leg-held ? root.data.leg-from : root.data.remaining;
                 shown: root.shown-score;
                 size: root.score-size;
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
+                // Cross-fades with a 180 leaving its place.
+                opacity: root.ton-holding ? Ease.window(root.ton-out, 0.2, 0.4) : 1;
             }
         }
         Rectangle {
@@ -464,8 +506,9 @@ export component PlayerPanel inherits Rectangle {
             }
             // The word "Bust" drops in where the route would be.
             if root.show-banner && root.banner.kind == BannerKind.bust: Text {
-                y: -(1 - Ease.back(root.word-t, Theme.back-overshoot)) * root.layout.route * 1.6;
-                opacity: clamp(root.word-t * 3, 0, 1);
+                y: -(1 - Ease.back(root.word-t, Theme.back-overshoot)) * root.layout.route * 1.6
+                    + Ease.in-cubic(root.bust-out) * root.layout.route * 0.5;
+                opacity: clamp(root.word-t * 3, 0, 1) * (1 - root.bust-out);
                 text: Strings.bust;
                 font-family: Theme.score-family;
                 font-weight: Theme.extrabold;
@@ -491,6 +534,7 @@ export component PlayerPanel inherits Rectangle {
 
     if !root.big && !root.hide-content: HorizontalLayout {
         x: root.shake-x;
+        opacity: root.content-in;
         width: parent.width;
         padding-left: root.pad;
         padding-right: root.pad;
@@ -529,7 +573,7 @@ export component PlayerPanel inherits Rectangle {
             width: score.width;
             horizontal-stretch: 0;
             score := ScoreDigits {
-                value: root.data.remaining;
+                value: root.leg-held ? root.data.leg-from : root.data.remaining;
                 shown: root.shown-score;
                 size: root.score-size;
                 y: (parent.height - self.height) / 2;
@@ -537,29 +581,49 @@ export component PlayerPanel inherits Rectangle {
         }
     }
 
-    // A 180 bursts in edge to edge with a bounce and holds.
-    if root.show-banner && root.banner.kind == BannerKind.ton-eighty: Rectangle {
+    // A 180 bursts in edge to edge with a bounce and holds, then settles
+    // into the score's place: it shrinks to the score's size and fades,
+    // and the steel behind it thins to show the count.
+    // Where the big score's centre sits (see the VerticalLayout above).
+    property <length> name-row-h: root.layout.name * 1.2;
+    property <length> stats-h: root.stat-count > 0 ? root.layout.small * 1.3 : 0;
+    property <length> score-cy: root.pad + root.name-row-h
+        + (root.height - 2 * root.pad - root.name-row-h - root.layout.route * 1.2 - root.stats-h) / 2;
+    if root.ton-shown: Rectangle {
         property <float> b: root.bursting ? Ease.window(root.ms, 0, Theme.burst-ms) : 1;
-        background: Theme.steel;
+        // Shrinks and moves early, fading as it goes, so it is mostly gone
+        // by the time the count below slows into place.
+        property <float> e: Ease.out-cubic(root.ton-out);
+        Rectangle {
+            background: Theme.steel;
+            opacity: 1 - Ease.out-cubic(root.ton-out);
+        }
+        // Edge to edge at rest. Sized through the font size, not a
+        // transform, so every renderer draws it the same.
+        property <length> full: Math.min(self.width * 0.92 / (3 * ScoreMetrics.cell-em), self.height * 0.9 / ScoreMetrics.cap-em);
+        property <float> scale: (0.55 + 0.45 * Ease.back(self.b, 2.6))
+            * (1 + (root.score-size / Math.max(1px, self.full) - 1) * self.e);
         burst := ScoreDigits {
             value: 180;
-            size: Math.min(parent.width * 0.92 / (3 * ScoreMetrics.cell-em), parent.height * 0.9 / ScoreMetrics.cap-em);
+            size: parent.full * parent.scale;
             x: (parent.width - self.width) / 2;
-            // Drops from slightly above and bounces into place.
-            y: (parent.height - self.height) / 2 - (1 - Ease.back(parent.b, 2.6)) * parent.height * 0.18;
-            opacity: clamp(parent.b * 5, 0, 1);
-            transform-scale: 0.55 + 0.45 * Ease.back(parent.b, 2.6);
+            // Drops from slightly above and bounces into place; on the way
+            // out its centre moves to the score's.
+            y: (parent.height - self.height) / 2 - (1 - Ease.back(parent.b, 2.6)) * parent.height * 0.18
+                + (root.score-cy - parent.height / 2) * parent.e;
+            opacity: clamp(parent.b * 5, 0, 1) * (1 - root.ton-out) * (1 - root.ton-out);
         }
     }
 
     // Leg, set or match won: words over the full rust, dropping in.
-    if root.show-banner && (root.banner.kind == BannerKind.leg || root.banner.kind == BannerKind.set || root.banner.kind == BannerKind.match): Text {
-        property <float> w: root.leg-moment ? Ease.window(root.ms, 120, 420) : 1;
+    if root.leg-shown && root.leg-out < 1: Text {
+        property <float> w: root.leg-moment ? Ease.window(root.ms, Theme.leg-words-at-ms, Theme.leg-words-ms) : 1;
         x: root.pad;
-        y: -(1 - Ease.back(self.w, Theme.back-overshoot)) * parent.height * 0.12;
+        y: -(1 - Ease.back(self.w, Theme.back-overshoot)) * parent.height * 0.12
+            + Ease.in-cubic(root.leg-out) * parent.height * 0.06;
         width: parent.width - 2 * root.pad;
         height: parent.height;
-        opacity: clamp(self.w * 3, 0, 1);
+        opacity: clamp(self.w * 3, 0, 1) * (1 - root.leg-out);
         text: root.banner.kind == BannerKind.leg ? Strings.leg-to(root.banner.name)
             : root.banner.kind == BannerKind.set ? Strings.set-to(root.banner.name)
             : Strings.match-to(root.banner.name);
@@ -1080,6 +1144,8 @@ export component GameScreen inherits Rectangle {
     in property <BannerData> banner;
     in property <int> flash-player: -1;
     in property <MotionKind> motion;
+    // The moment the last recorded visit played (none for an ordinary one).
+    in property <BannerKind> sequence;
     in property <bool> uses-sets;
     in property <bool> stats-open;
     in property <bool> shortcuts-open;
@@ -1116,10 +1182,10 @@ export component GameScreen inherits Rectangle {
     property <int> n: panels.length;
     property <length> body-h: self.height - layout.strip-height;
     property <length> active-w: area-w * layout.active-share;
-    // After a recorded visit the turn swaps once the count settles; an undo
-    // swaps back at once.
+    // After a recorded visit the turn swaps once the visit's sequence is
+    // over (Theme.swap-delay-ms); an undo swaps back at once.
     property <duration> swap-delay: motion == MotionKind.undo || motion == MotionKind.instant ? 0ms
-        : motion == MotionKind.leg ? Theme.leg-swap-delay : Theme.swap-delay;
+        : Theme.swap-delay-ms(sequence) * 1ms;
 
     // Panel geometry for a slot (0 = active). Single and duo: players keep
     // their side. Column and stacked: the active player first, the others
@@ -1163,6 +1229,7 @@ export component GameScreen inherits Rectangle {
         slot: p.slot;
         swap-delay: root.swap-delay;
         full: root.flash-player == p.index;
+        leg-held: root.flash-player >= 0 && root.flash-player != p.index;
         motion: root.motion;
         banner: root.banner;
         question: root.question;

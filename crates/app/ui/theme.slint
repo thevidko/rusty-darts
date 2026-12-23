@@ -1,6 +1,7 @@
 // Design tokens (DESIGN.md "Color", "Type", "Layout and shape", "Motion").
 // No raw colour values, type sizes or spacing anywhere else in the UI.
 
+import { BannerKind } from "types.slint";
 import "../fonts/SofiaSans-Regular.ttf";
 import "../fonts/SofiaSans-SemiBold.ttf";
 import "../fonts/SofiaSansExtraCondensed-ExtraBold.ttf";
@@ -55,31 +56,78 @@ export global Theme {
 
     // Motion (DESIGN.md "Motion"): playful and a little physical, only on
     // game events. Every duration is 0 with reduced motion.
-    // The remaining score counts down to a recorded score...
-    out property <duration> count: reduced-motion ? 0ms : 420ms;
+    //
+    // One visit plays one sequence, one step after another: the score
+    // counts down and the rust rises; a moment (bust, 180, won leg) plays
+    // and exits; only then the panels swap. Times in ms from recording.
+    // Rust reads these same tokens for its timers (app.rs `motion`), so
+    // the two never drift apart.
+    //
+    // The remaining score counts down to a recorded score, and the rust
+    // rises with it, settling with a small overshoot.
+    out property <float> count-ms: 420;
+    out property <float> rise-ms: 420;
+    out property <duration> count: reduced-motion ? 0ms : count-ms * 1ms;
+    out property <duration> rise: reduced-motion ? 0ms : rise-ms * 1ms;
     // ...and back up after an undo.
     out property <duration> count-back: reduced-motion ? 0ms : 220ms;
-    // Rust rises with the count and settles with a small overshoot.
-    out property <duration> rise: reduced-motion ? 0ms : 500ms;
     // Rust falls back after an undo, or away after a won leg.
     out property <duration> fall: reduced-motion ? 0ms : 240ms;
-    out property <duration> clear: reduced-motion ? 0ms : 450ms;
-    // Turn change: a soft spring once the count has settled.
+    out property <float> clear-ms: 450;
+    out property <duration> clear: reduced-motion ? 0ms : clear-ms * 1ms;
+    // A short beat between the end of one step and the swap.
+    out property <float> beat-ms: 100;
+    // Turn change: a soft spring.
     out property <duration> swap: reduced-motion ? 0ms : 260ms;
-    out property <duration> swap-delay: reduced-motion ? 0ms : 260ms;
-    // After a won leg the turn moves once the winner's rust has held.
-    out property <duration> leg-swap-delay: reduced-motion ? 0ms : 1100ms;
-    // A player's moment (bust, 180, won leg) runs on one clock of this
-    // length; each effect takes its own window of it (see game.slint).
-    out property <duration> moment: reduced-motion ? 0ms : 1200ms;
-    out property <float> moment-ms: 1200;
+    // A player's moment runs on one linear clock of this length; each
+    // effect takes its own window of it (see game.slint).
+    out property <float> moment-ms: 1800;
+    out property <duration> moment: reduced-motion ? 0ms : moment-ms * 1ms;
+    // Bust: the panel shakes, the rust jumps to the top and falls back,
+    // the word drops in, holds, and fades out.
     out property <float> bust-shake-ms: 420;
     out property <float> bust-shake-turns: 3.5;
     out property <float> bust-rust-up-ms: 170;
     out property <float> bust-rust-down-ms: 480;
     out property <float> bust-word-ms: 380;
-    out property <float> burst-ms: 650;
+    out property <float> bust-out-at-ms: 700;
+    out property <float> bust-out-ms: 200;
+    // 180: bursts in edge to edge with a bounce and holds; then it shrinks
+    // into the score's place and fades while the score counts down under
+    // it and the rust rises (the count is held back until then).
+    out property <float> burst-ms: 560;
+    out property <float> ton-out-at-ms: 900;
+    out property <float> ton-out-ms: count-ms;
+    // Won leg: rust fills the panel, flakes fall as it holds, the words
+    // fade, the rust falls away to bare steel and the new leg's scores
+    // fade in.
     out property <float> flake-ms: 900;
+    out property <float> leg-words-at-ms: 120;
+    out property <float> leg-words-ms: 420;
+    out property <float> leg-hold-ms: rise-ms + 800;
+    out property <float> leg-out-ms: 250;
+    out property <float> leg-content-in-at-ms: leg-hold-ms + 150;
+    out property <float> leg-content-in-ms: 300;
+    // The winner's words stay until the summary opens.
+    out property <float> match-to-summary-ms: 2400;
+    // With reduced motion, a moment's words stay this long.
+    out property <float> words-still-ms: 1500;
+
+    // When a visit's sequence is over, in ms from recording: what the
+    // panels wait for before they swap, and when Rust takes the moment's
+    // words away. `kind` is the moment the visit played (none for an
+    // ordinary visit). One place for both, so they cannot drift.
+    public pure function sequence-ms(kind: BannerKind) -> float {
+        kind == BannerKind.bust ? bust-out-at-ms + bust-out-ms
+            : kind == BannerKind.ton-eighty ? ton-out-at-ms + ton-out-ms
+            : kind == BannerKind.leg || kind == BannerKind.set ? leg-hold-ms + clear-ms
+            : kind == BannerKind.match ? match-to-summary-ms
+            : Math.max(count-ms, rise-ms)
+    }
+    // How long the panels wait before swapping after a recorded visit.
+    public pure function swap-delay-ms(kind: BannerKind) -> float {
+        reduced-motion ? 0 : sequence-ms(kind) + beat-ms
+    }
     // A typed or tapped digit pops into the strip.
     out property <duration> pop: reduced-motion ? 0ms : 200ms;
     // The on-screen keypad slides in from the right.
