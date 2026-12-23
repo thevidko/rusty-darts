@@ -127,23 +127,40 @@ In narrow windows (portrait or under 800 px wide), stack the active panel above 
 
 ## Voice strip
 
-The strip at the bottom has a fixed height, so the layout never jumps. Each state has an icon and words.
+The strip at the bottom has a fixed height, so the layout never jumps. On the left is the microphone control: an icon and a word, never colour alone. Clicking it, or `M`, mutes and unmutes; after an error it tries again. The rest of the strip says what was entered or heard; when there is nothing to say, it says what the microphone state means. A long message gets smaller type (down to a floor) rather than being cut.
 
-| State | Shows |
+Microphone states:
+
+| State | Icon and word | Message when idle |
+|---|---|---|
+| Starting | hollow dot, “Starting” | “Starting voice input. Type scores meanwhile.” |
+| Listening | `verdigris` dot that reacts to microphone volume, “Listening” | “Say a score, or type it and press Enter” |
+| Caller speaking | hollow `verdigris` dot, “Caller speaking”; what the microphone hears is ignored | as Listening |
+| Muted | hollow dot struck through, “Muted”; the microphone is closed | “Microphone muted. Press M to turn it on.” |
+| Paused | two bars, “Paused”; only “resume” is listened for | “Voice paused. Say “resume” to go on.” |
+| No microphone | `alarm` “!”, “No microphone” | “No microphone found. Type scores, or choose one in settings.” |
+| Microphone lost | `alarm` “!”, “Microphone lost” | “The microphone stopped. Trying again; type scores meanwhile.” |
+| No model / library, or it failed to load | `alarm` “!”, “Voice off” or “Voice error” | “No speech model found. Type scores, or see Settings › Voice.” (and the like) |
+
+The microphone is open only on the game screen, the match summary (for “undo”) and in Settings (for the voice test). A missing or failed microphone is tried again every 2 s; keyboard play never stops.
+
+Messages:
+
+| Event | Shows |
 |---|---|
-| Listening | `verdigris` dot, “Listening”; the dot reacts to microphone volume |
-| Heard | “Heard ‘sixty’” until the next visit, with “Say ‘undo’” |
-| Unsure | takes over the active panel, see below |
-| Not possible | “179 can't be scored with three darts. Say it again.” |
-| Caller speaking | “Caller speaking”; the dot is hollow |
-| Muted | “Microphone muted. Press M to turn it on.” |
-| Error | “No microphone found. Type scores, or choose one in settings.” |
+| Heard and recorded | “140 · heard “one hundred and forty”” with “Say “undo” or press U” |
+| Not possible | “179 can't be scored with three darts. Say it again.”; “140 is not possible now: 120 left. Say it again.”; “159 has no checkout. Say the score again.” |
+| Unsure | the question takes over the active panel (below); the strip says “Say yes or no, or press 1 or 2” |
+| No, or no answer in 8 s | “Nothing recorded. Say the score again.” / “No answer, so nothing was recorded. Say the score again.” |
+| “Remaining” | “Jiří: 120 left” |
+| Question after a visit | “Heard “fifty six”. Say or press the number.” |
+| “Pause” / “resume” | “Voice paused. Say “resume” to go on.” / “Listening again” |
 
-Ignored background talk shows nothing.
+Ignored background talk shows nothing, and so does speech that overlapped the caller.
 
-**Unsure:** the active panel shows the guess at full score size with a question mark, `40?`, and below it “Yes” and “No”. For easily confused numbers, show both: “14 or 40?” The user can say the number, or press `1` or `2`. The score does not change until they answer.
+**Unsure:** the active panel shows “Did you say” and the guess at score size with a question mark, `45?`, and below it “Yes” (`1`) and “No” (`2`). `Y`/`Enter` and `N` work too. For easily confused numbers whose partner is also possible now, show both: “14 or 40?” with buttons “14” (`1`), “40” (`2`) and “Neither” (`Esc`). The user can say “yes”, “no” or the number. The score does not change until they answer; any other key closes the question and works as usual.
 
-**After a checkout:** ask “Which dart finished it?” with three large choices, 1, 2 and 3. Ask about darts at a double in the same way. Spoken answers work too.
+**After a checkout:** ask “Which dart finished it?” with three large choices, 1, 2 and 3. Ask about darts at a double in the same way. Spoken answers work too: “one/two/three” or “first/second/third” for the dart, “zero/none/one…” for darts at a double. “Undo” during a question forgets the visit, like `Esc`.
 
 ## Motion
 
@@ -188,7 +205,10 @@ Bots are named by condition, with their average always visible:
 - The dartboard hit map is drawn as a real board. Darker means more hits, with exact numbers on selection.
 - Show “—” with a reason when data is missing: “Turn on double tracking to see this.”
 
-**Settings.** Groups: Voice, Caller, Game, Appearance. Changes apply at once, with no save button. Voice has a live test that shows what was heard. Each caller voice has a “Play sample” button.
+**Settings.** Groups: Voice, Caller, Game, Appearance. Changes apply at once, with no save button. Keyboard focus starts on the first voice setting.
+
+- **Voice:** the microphone state as in the strip, with the device in use, the technical reason after an error and “Try again”. “Mute the microphone”. A live **Test**: say a score or command and see “Heard “ton forty” (confidence 93%) after 640 ms” and what it would do in a match; nothing is recorded. **Microphone:** “System default (…)” first, then real input devices (ALSA plugin entries such as rate converters, JACK, OSS, up/downmix and the null device are left out); a chosen device that is not connected stays listed as “not connected”. **Speech model:** every model found, each with its measured results on the user's own recordings (“88.3% of totals right · 1.6% recorded wrongly · asks back 7.8% · reacts within 0.9 s”), or “Not measured. Asks back more often to be safe.”; the running one says “In use”. Below, whether the model knows every word the app listens for, or which words are missing and what is said instead.
+- **Caller:** voice with “Play sample”, volume, mute, and what is announced: scores, remaining score (always / when a checkout exists / never), busts and won legs, bot visits.
 
 ## Keyboard
 
@@ -198,7 +218,8 @@ Bots are named by condition, with their average always visible:
 | `Backspace` | delete a digit |
 | `U` | undo the last visit |
 | `B` | bust |
-| `M` | mute or unmute the microphone |
+| `M` | mute or unmute the microphone (after an error: try again) |
+| `1`/`2`, `Y`/`N` | answer “Sixty?” |
 | `S` | match statistics |
 | `F` | full screen |
 | `K` | show or hide the on-screen keypad |
