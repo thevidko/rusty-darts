@@ -61,7 +61,7 @@ pub fn total_forms(total: u16) -> Vec<String> {
         101..=180 => {
             let rest = total - 100;
             let words = number_words(rest);
-            for hundred in ["one hundred", "a hundred"] {
+            for hundred in ["one hundred", "a hundred", "hundred"] {
                 forms.push(format!("{hundred} and {words}"));
                 forms.push(format!("{hundred} {words}"));
             }
@@ -307,6 +307,8 @@ mod tests {
             ("one hundred", 100),
             ("one hundred and forty", 140),
             ("one hundred forty", 140),
+            ("hundred forty", 140),
+            ("hundred and thirty", 130),
             ("a hundred and forty", 140),
             ("one forty", 140),
             ("ton forty", 140),
