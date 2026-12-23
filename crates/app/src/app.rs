@@ -112,6 +112,7 @@ pub struct App {
     pub keypad_open: bool,
     pub menu: MenuState,
     pub voice: crate::voice::VoiceHub,
+    pub caller: crate::caller::CallerHub,
     /// What voice heard for the visit being entered, shown once recorded.
     pub heard: Option<String>,
 }
@@ -184,6 +185,7 @@ impl App {
             keypad_open: false,
             menu: MenuState::default(),
             voice: crate::voice::VoiceHub::default(),
+            caller: crate::caller::CallerHub::default(),
             heard: None,
         }
     }
@@ -1332,6 +1334,7 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
     let sets_after: u32 = st.sets_won().iter().map(|&s| u32::from(s)).sum();
     let match_won = st.winner().is_some();
     let name = st.config().players[player].name.clone();
+    let bot = matches!(st.config().players[player].kind, PlayerKind::Bot { .. });
     let left = st.remaining(player);
     // A visit during an earlier visit's sequence: that one jumps to its
     // end (its words go, a won leg's rust lets go) and this one plays.
@@ -1369,6 +1372,7 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
         bust,
         won,
         player: name.clone(),
+        bot,
     }];
     app.voice.announcer.announce(&say);
     if leg_won {
@@ -1529,6 +1533,8 @@ pub fn open_settings(ui: &AppWindow, app: &mut App) {
         voice::load_devices(ui);
     }
     voice::refresh_settings(ui, app);
+    crate::caller::rescan(app);
+    crate::caller::refresh_settings(ui, app);
     voice::sync(ui, app);
 }
 
@@ -1899,6 +1905,33 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
     on!(ui, shared, on_choose_device, |ui, app, id| {
         voice::choose_device(&ui, app, &id)
     });
+    {
+        use crate::caller::{self, AnnounceChange};
+        on!(ui, shared, on_choose_pack, |ui, app, id| {
+            caller::choose_pack(&ui, app, &id)
+        });
+        on!(ui, shared, on_preview_pack, |_ui, app, id| {
+            caller::preview(app, &id)
+        });
+        on!(ui, shared, on_set_caller_volume, |ui, app, i| {
+            caller::set_volume(&ui, app, i)
+        });
+        on!(ui, shared, on_set_caller_muted, |ui, app, v| {
+            caller::set_muted(&ui, app, v)
+        });
+        on!(ui, shared, on_set_say_scores, |ui, app, v| {
+            caller::set_announce(&ui, app, AnnounceChange::Scores(v))
+        });
+        on!(ui, shared, on_set_say_remaining, |ui, app, i| {
+            caller::set_announce(&ui, app, AnnounceChange::Remaining(i))
+        });
+        on!(ui, shared, on_set_say_busts, |ui, app, v| {
+            caller::set_announce(&ui, app, AnnounceChange::BustsAndWins(v))
+        });
+        on!(ui, shared, on_set_say_bots, |ui, app, v| {
+            caller::set_announce(&ui, app, AnnounceChange::BotVisits(v))
+        });
+    }
     on!(ui, shared, on_devices_listed, |ui, app, list| {
         app.voice.devices = list.iter().map(|s| s.to_string()).collect();
         voice::refresh_settings(&ui, app);

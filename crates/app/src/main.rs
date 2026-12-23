@@ -1,6 +1,7 @@
 //! Rusty Darts: the desktop app.
 
 mod app;
+mod caller;
 mod demo;
 mod headless;
 mod input;
@@ -84,14 +85,13 @@ fn main() -> anyhow::Result<()> {
             demo::schedule_snapshot(&ui);
         }
         None => {
-            // The caller plugs in here: one handle that announces on the UI
-            // thread and gates the microphone while it speaks.
-            shared.borrow_mut().voice.set_caller(
-                Rc::new(voice::caller::Silent),
-                std::sync::Arc::new(voice::caller::Silent),
-            );
-            // Scripted runs (crash-resume checks) never open the microphone.
+            // Scripted runs (crash-resume checks) never open the audio
+            // devices; without the caller, announcements are silent.
             let scripted = std::env::var_os("RUSTY_DARTS_SCRIPT").is_some();
+            if !scripted && std::env::var_os("RUSTY_DARTS_NO_CALLER").is_none() {
+                // Before voice: the voice thread takes the caller's gate.
+                caller::start(&ui, &shared);
+            }
             if !scripted && std::env::var_os("RUSTY_DARTS_NO_VOICE").is_none() {
                 voice::ui::start(&ui, &shared);
             }

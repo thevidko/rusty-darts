@@ -161,6 +161,25 @@ export component AppWindow inherits Window {
     callback voice-retry();
     // From Rust's device-listing thread back into Rust on the UI thread.
     callback devices-listed([string]);
+    // Settings › Caller
+    in property <[ChoiceItem]> caller-packs;
+    in property <int> caller-volume;
+    in property <bool> caller-muted;
+    in property <bool> say-scores;
+    in property <int> say-remaining;
+    in property <bool> say-busts;
+    in property <bool> say-bots;
+    in property <string> caller-error;
+    in property <string> caller-unreadable;
+    in property <bool> settings-focus-caller;
+    callback choose-pack(string);
+    callback preview-pack(string);
+    callback set-caller-volume(int);
+    callback set-caller-muted(bool);
+    callback set-say-scores(bool);
+    callback set-say-remaining(int);
+    callback set-say-busts(bool);
+    callback set-say-bots(bool);
 
     // Statistics
     in property <bool> has-matches;
@@ -288,6 +307,24 @@ export component AppWindow inherits Window {
         choose-device(id) => { root.choose-device(id); }
         choose-model(id) => { root.choose-model(id); }
         voice-retry => { root.voice-retry(); }
+        caller-packs: root.caller-packs;
+        caller-volume: root.caller-volume;
+        caller-muted: root.caller-muted;
+        say-scores: root.say-scores;
+        say-remaining: root.say-remaining;
+        say-busts: root.say-busts;
+        say-bots: root.say-bots;
+        caller-error: root.caller-error;
+        caller-unreadable: root.caller-unreadable;
+        focus-caller: root.settings-focus-caller;
+        choose-pack(id) => { root.choose-pack(id); }
+        preview-pack(id) => { root.preview-pack(id); }
+        set-caller-volume(i) => { root.set-caller-volume(i); }
+        set-caller-muted(v) => { root.set-caller-muted(v); }
+        set-say-scores(v) => { root.set-say-scores(v); }
+        set-say-remaining(i) => { root.set-say-remaining(i); }
+        set-say-busts(v) => { root.set-say-busts(v); }
+        set-say-bots(v) => { root.set-say-bots(v); }
         back => { root.go-home(); }
         set-stat(k, on) => { root.set-stat(k, on); }
         set-theme(i) => { root.set-theme(i); }

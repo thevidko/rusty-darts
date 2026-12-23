@@ -129,6 +129,8 @@ export struct StripData {
     // Typing: the digits before the last one, and the last one, which pops.
     digits: string,
     last: string,
+    // What the caller could not play (no recording, no sound), as text.
+    caller: string,
 }
 
 // What the microphone is doing (DESIGN.md "Voice strip"). Always shown
@@ -192,6 +194,9 @@ export struct ChoiceItem {
     wrong: string,
     asked: string,
     p95: string,
+    // Voice packs: the license, and how many recordings are missing.
+    license: string,
+    missing-count: int,
 }
 
 // What the Settings › Voice test heard.

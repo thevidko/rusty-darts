@@ -57,7 +57,10 @@ pub struct VoiceHub {
     pub link: Option<VoiceLink>,
     pub engine: EngineState,
     pub mic: MicStatus,
+    /// The voice thread's gate is closed (caller speaking, or its tail).
     pub caller_speaking: bool,
+    /// The caller is playing (its Started/Finished events).
+    pub caller_playing: bool,
     pub level: f32,
     pub report: Option<VocabularyReport>,
     pub announcer: Rc<dyn Announcer>,
@@ -80,6 +83,7 @@ impl Default for VoiceHub {
             engine: EngineState::Disabled,
             mic: MicStatus::Closed,
             caller_speaking: false,
+            caller_playing: false,
             level: 0.0,
             report: None,
             announcer: Rc::new(Silent),

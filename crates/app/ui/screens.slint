@@ -18,6 +18,10 @@ component Page inherits Rectangle {
     callback escape();
     // Other keys for the page; return true when handled.
     callback other-key(string) -> bool;
+    // Scrolls so that this y of the column is at the top.
+    public function scroll-to(y: length) {
+        flick.viewport-y = -Math.max(0, Math.min(y, column.preferred-height - flick.height));
+    }
     background: Theme.steel;
     FocusScope {
         key-pressed(event) => {
@@ -28,7 +32,7 @@ component Page inherits Rectangle {
             if root.other-key(event.text) { return accept; }
             reject
         }
-        Flickable {
+        flick := Flickable {
             content-height: Math.max(self.height, column.preferred-height);
             content-width: self.width;
             column := VerticalLayout {
@@ -792,13 +796,27 @@ export component SettingsScreen inherits Page {
     callback choose-device(string);
     callback choose-model(string);
     callback voice-retry();
-    // The caller rows hold their own state until the caller is wired in.
-    property <bool> caller-muted;
-    property <int> caller-volume: 2;
-    property <bool> say-scores: true;
-    property <int> say-remaining: 1;
-    property <bool> say-busts: true;
-    property <bool> say-bots: true;
+    // Settings › Caller
+    in property <[ChoiceItem]> caller-packs;
+    in property <int> caller-volume;
+    in property <bool> caller-muted;
+    in property <bool> say-scores;
+    in property <int> say-remaining;
+    in property <bool> say-busts;
+    in property <bool> say-bots;
+    // Why the caller cannot play sound, and packs that could not be read.
+    in property <string> caller-error;
+    in property <string> caller-unreadable;
+    // Open at the caller section.
+    in property <bool> focus-caller;
+    callback choose-pack(string);
+    callback preview-pack(string);
+    callback set-caller-volume(int);
+    callback set-caller-muted(bool);
+    callback set-say-scores(bool);
+    callback set-say-remaining(int);
+    callback set-say-busts(bool);
+    callback set-say-bots(bool);
     property <bool> mic-error: mic.kind == MicKind.no-mic || mic.kind == MicKind.lost || mic.kind == MicKind.no-model
         || mic.kind == MicKind.no-library || mic.kind == MicKind.failed;
     callback back();
@@ -807,7 +825,14 @@ export component SettingsScreen inherits Page {
     callback set-reduced-motion(bool);
     callback set-double-prompts(bool);
     callback open-about();
-    public function focus-primary() { mute.grab-focus(); }
+    public function focus-primary() {
+        if root.focus-caller {
+            caller-mute.grab-focus();
+            root.scroll-to(caller-title.y - Theme.s32);
+        } else {
+            mute.grab-focus();
+        }
+    }
     escape => { root.back(); }
 
     ScreenHeader {
@@ -890,38 +915,47 @@ export component SettingsScreen inherits Page {
         if root.voice-vocab-known && root.voice-fallbacks != "": Muted { text: Strings.vocab-fallbacks(root.voice-fallbacks); }
     }
 
-    SectionTitle { text: Strings.caller; }
-    Muted { text: Strings.caller-coming; }
+    caller-title := SectionTitle { text: Strings.caller; }
     VerticalLayout {
         spacing: Theme.s4;
         Body { text: Strings.caller-voice; font-weight: Theme.semibold; }
-        HorizontalLayout {
+        if root.caller-packs.length == 0: Body { text: Strings.no-packs; }
+        for p in root.caller-packs: HorizontalLayout {
             spacing: Theme.s12;
             ChoiceRow {
-                title: Strings.caller-default-voice;
-                selected: true;
+                title: p.title;
+                detail: Strings.pack-detail(p.detail, p.license, p.missing-count);
+                selected: p.selected;
+                picked => { root.choose-pack(p.id); }
             }
-            Button {
-                text: Strings.play-sample;
-                enabled: false;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                Button {
+                    text: Strings.play-sample;
+                    clicked => { root.preview-pack(p.id); }
+                }
             }
         }
+        if root.caller-error != "": Muted { text: Strings.caller-failed(root.caller-error); color: Theme.alarm; }
+        if root.caller-unreadable != "": Muted { text: Strings.packs-unreadable(root.caller-unreadable); color: Theme.alarm; }
     }
     HorizontalLayout {
         spacing: Theme.s20;
         Body { text: Strings.caller-volume; vertical-alignment: center; horizontal-stretch: 1; }
         Segmented {
-            options: ["25%", "50%", "75%", "100%"];
+            options: Strings.volume-options;
             current: root.caller-volume;
-            chosen(i) => { root.caller-volume = i; }
+            chosen(i) => { root.set-caller-volume(i); }
         }
     }
-    Toggle {
+    caller-mute := Toggle {
         label: Strings.caller-mute;
+        hint: Strings.caller-mute-hint;
         checked: root.caller-muted;
         on-text: Strings.on;
         off-text: Strings.off;
-        toggled(v) => { root.caller-muted = v; }
+        toggled(v) => { root.set-caller-muted(v); }
     }
     VerticalLayout {
         spacing: Theme.s4;
@@ -931,7 +965,7 @@ export component SettingsScreen inherits Page {
             checked: root.say-scores;
             on-text: Strings.on;
             off-text: Strings.off;
-            toggled(v) => { root.say-scores = v; }
+            toggled(v) => { root.set-say-scores(v); }
         }
         HorizontalLayout {
             spacing: Theme.s20;
@@ -939,7 +973,7 @@ export component SettingsScreen inherits Page {
             Segmented {
                 options: Strings.remaining-options;
                 current: root.say-remaining;
-                chosen(i) => { root.say-remaining = i; }
+                chosen(i) => { root.set-say-remaining(i); }
             }
         }
         Toggle {
@@ -947,14 +981,14 @@ export component SettingsScreen inherits Page {
             checked: root.say-busts;
             on-text: Strings.on;
             off-text: Strings.off;
-            toggled(v) => { root.say-busts = v; }
+            toggled(v) => { root.set-say-busts(v); }
         }
         Toggle {
             label: Strings.announce-bots;
             checked: root.say-bots;
             on-text: Strings.on;
             off-text: Strings.off;
-            toggled(v) => { root.say-bots = v; }
+            toggled(v) => { root.set-say-bots(v); }
         }
     }
     SectionTitle { text: Strings.game; }

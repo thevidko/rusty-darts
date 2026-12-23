@@ -244,7 +244,7 @@ pub fn mic_kind(app: &App) -> MicKind {
         MicStatus::Unavailable(_) => MicKind::NoMic,
         MicStatus::Lost(_) => MicKind::Lost,
         MicStatus::Closed => MicKind::Starting,
-        MicStatus::Listening { .. } if v.caller_speaking => MicKind::Caller,
+        MicStatus::Listening { .. } if v.caller_speaking || v.caller_playing => MicKind::Caller,
         MicStatus::Listening { .. } if v.ctl.paused => MicKind::Paused,
         MicStatus::Listening { .. } => MicKind::Listening,
     }
@@ -274,8 +274,7 @@ fn strip(ui: &AppWindow, kind: StripKind, value: i32, value2: i32, text: &str) {
         value,
         value2,
         text: ss(text),
-        digits: SharedString::new(),
-        last: SharedString::new(),
+        ..Default::default()
     });
 }
 
@@ -601,6 +600,7 @@ pub fn refresh_settings(ui: &AppWindow, app: &App) {
                 detail: SharedString::new(),
                 missing: false,
                 active: active.as_deref() == Some(m.id.as_str()),
+                ..Default::default()
             }
         })
         .collect();

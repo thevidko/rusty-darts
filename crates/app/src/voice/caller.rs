@@ -10,8 +10,9 @@
 //!   away and the recognizer is reset, so the app never reacts to its own
 //!   voice.
 //!
-//! The caller crate implements both on one handle (it knows when playback
-//! really starts and ends) and passes it to [`crate::voice::VoiceHub`].
+//! [`crate::caller`] implements both with `darts_caller` (which knows when
+//! playback really starts and ends) and passes them to
+//! [`crate::voice::VoiceHub`].
 
 use std::time::{Duration, Instant};
 
@@ -39,6 +40,8 @@ pub enum Say {
         won: Option<Won>,
         /// The player's name.
         player: String,
+        /// The player is a bot (its visits can be left unannounced).
+        bot: bool,
     },
     /// "remaining": the player to throw has this many left.
     Remaining(u16),
@@ -65,8 +68,8 @@ pub trait CallerGate: Send + Sync {
 }
 
 /// How long after the caller stops before speech counts again: room
-/// echo and the audio device's buffer.
-pub const GATE_TAIL: Duration = Duration::from_millis(350);
+/// echo and the audio device's buffer. The caller crate's own figure.
+pub const GATE_TAIL: Duration = darts_caller::DEFAULT_TAIL;
 
 /// No caller: nothing is played, nothing is gated. The strip shows every
 /// phrase as text anyway.

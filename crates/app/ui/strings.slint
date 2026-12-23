@@ -315,9 +315,17 @@ export global Strings {
             : ""
     }
     out property <string> caller: "Caller";
-    out property <string> caller-coming: "The caller's voice is being added. These settings do nothing yet.";
     out property <string> caller-voice: "Voice";
-    out property <string> caller-default-voice: "Default (British English)";
+    out property <string> no-packs: "No voice installed. Scores are shown as text. See the README to install a voice.";
+    public pure function pack-detail(description: string, license: string, missing: int) -> string {
+        (description != "" ? description + " · " : "") + license
+            + (missing > 0 ? " · " + missing + " recordings missing; the default voice fills in" : "")
+    }
+    public pure function caller-said(text: string) -> string { "Caller: “" + text + "”" }
+    public pure function caller-failed(why: string) -> string { "The caller cannot play sound (" + why + "). Calls are shown as text." }
+    public pure function packs-unreadable(list: string) -> string { "Voices that could not be read: " + list + "." }
+    out property <[string]> volume-options: ["25%", "50%", "75%", "100%"];
+    out property <string> caller-mute-hint: "Nothing is said or shown by the caller while muted.";
     out property <string> play-sample: "Play sample";
     out property <string> caller-volume: "Volume";
     out property <string> caller-mute: "Mute the caller";

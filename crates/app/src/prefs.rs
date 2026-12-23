@@ -1,5 +1,6 @@
 //! User preferences, stored as settings in the database.
 
+use darts_caller::AnnounceSettings;
 use darts_core::event::PlayerId;
 use darts_storage::Store;
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,13 @@ pub const KEY_KEYPAD_PINNED: &str = "game.keypad_pinned";
 pub const KEY_VOICE_MUTED: &str = "voice.muted";
 pub const KEY_VOICE_DEVICE: &str = "voice.device";
 pub const KEY_VOICE_MODEL: &str = "voice.model";
+pub const KEY_CALLER_PACK: &str = "caller.pack";
+pub const KEY_CALLER_VOLUME: &str = "caller.volume";
+pub const KEY_CALLER_MUTED: &str = "caller.muted";
+pub const KEY_CALLER_ANNOUNCE: &str = "caller.announce";
+
+/// The caller's volume steps offered in settings, in percent.
+pub const VOLUME_STEPS: [u8; 4] = [25, 50, 75, 100];
 
 /// A quiet figure a player panel can show (DESIGN.md "Panel statistics").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -126,6 +134,13 @@ pub struct Prefs {
     pub voice_device: Option<String>,
     /// The chosen speech model (folder name); `None` is the default.
     pub voice_model: Option<String>,
+    /// The caller's voice pack (folder name); `None` is the default pack.
+    pub caller_pack: Option<String>,
+    /// The caller's volume in percent, 0–100.
+    pub caller_volume: u8,
+    pub caller_muted: bool,
+    /// What the caller announces.
+    pub caller_announce: AnnounceSettings,
 }
 
 impl Default for Prefs {
@@ -140,8 +155,21 @@ impl Default for Prefs {
             voice_muted: false,
             voice_device: None,
             voice_model: None,
+            caller_pack: None,
+            caller_volume: 75,
+            caller_muted: false,
+            caller_announce: AnnounceSettings::default(),
         }
     }
+}
+
+/// The settings step for a volume: the nearest offered one.
+pub fn volume_step(percent: u8) -> usize {
+    VOLUME_STEPS
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, s)| s.abs_diff(percent))
+        .map_or(VOLUME_STEPS.len() - 1, |(i, _)| i)
 }
 
 impl Prefs {
@@ -193,6 +221,26 @@ impl Prefs {
                 .ok()
                 .flatten()
                 .flatten(),
+            caller_pack: store
+                .setting::<Option<String>>(KEY_CALLER_PACK)
+                .ok()
+                .flatten()
+                .flatten(),
+            caller_volume: store
+                .setting::<u8>(KEY_CALLER_VOLUME)
+                .ok()
+                .flatten()
+                .map_or(d.caller_volume, |v| v.min(100)),
+            caller_muted: store
+                .setting(KEY_CALLER_MUTED)
+                .ok()
+                .flatten()
+                .unwrap_or(d.caller_muted),
+            caller_announce: store
+                .setting(KEY_CALLER_ANNOUNCE)
+                .ok()
+                .flatten()
+                .unwrap_or(d.caller_announce),
         }
     }
 
@@ -205,6 +253,10 @@ impl Prefs {
         store.set_setting(KEY_VOICE_MUTED, &self.voice_muted)?;
         store.set_setting(KEY_VOICE_DEVICE, &self.voice_device)?;
         store.set_setting(KEY_VOICE_MODEL, &self.voice_model)?;
+        store.set_setting(KEY_CALLER_PACK, &self.caller_pack)?;
+        store.set_setting(KEY_CALLER_VOLUME, &self.caller_volume)?;
+        store.set_setting(KEY_CALLER_MUTED, &self.caller_muted)?;
+        store.set_setting(KEY_CALLER_ANNOUNCE, &self.caller_announce)?;
         if let Some(s) = &self.last_setup {
             store.set_setting(KEY_LAST_SETUP, s)?;
         }
@@ -233,9 +285,53 @@ mod tests {
             voice_muted: true,
             voice_device: Some("USB PnP Audio Device, USB Audio".into()),
             voice_model: Some("vosk-model-en-us-0.22-lgraph".into()),
+            caller_pack: Some("en-gb-northern-male".into()),
+            caller_volume: 50,
+            caller_muted: true,
+            caller_announce: AnnounceSettings {
+                score: false,
+                remaining: darts_caller::RemainingMode::Always,
+                busts_and_wins: false,
+                bot_visits: false,
+            },
         };
         p.save(&store).unwrap();
         assert_eq!(Prefs::load(&store), p);
+    }
+
+    #[test]
+    fn caller_defaults_and_bad_values() {
+        let d = Prefs::default();
+        assert_eq!(d.caller_pack, None);
+        assert_eq!(d.caller_volume, 75);
+        assert!(!d.caller_muted);
+        assert_eq!(
+            d.caller_announce.remaining,
+            darts_caller::RemainingMode::CheckoutOnly
+        );
+        let store = Store::open_in_memory().unwrap();
+        store.set_setting(KEY_CALLER_VOLUME, &300u16).unwrap();
+        store.set_setting(KEY_CALLER_ANNOUNCE, &"nonsense").unwrap();
+        let p = Prefs::load(&store);
+        assert_eq!(p.caller_volume, d.caller_volume, "unreadable: the default");
+        assert_eq!(p.caller_announce, d.caller_announce);
+        store.set_setting(KEY_CALLER_VOLUME, &250u8).unwrap();
+        assert_eq!(Prefs::load(&store).caller_volume, 100, "capped");
+        // Part of an announce setting: the rest keeps its default.
+        store
+            .set_setting(KEY_CALLER_ANNOUNCE, &serde_json::json!({"score": false}))
+            .unwrap();
+        let p = Prefs::load(&store);
+        assert!(!p.caller_announce.score);
+        assert!(p.caller_announce.busts_and_wins);
+    }
+
+    #[test]
+    fn volume_steps_round_to_the_nearest() {
+        assert_eq!(volume_step(100), 3);
+        assert_eq!(volume_step(75), 2);
+        assert_eq!(volume_step(60), 1);
+        assert_eq!(volume_step(0), 0);
     }
 
     #[test]

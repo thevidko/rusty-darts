@@ -66,6 +66,9 @@ pub const SCREENS: &[&str] = &[
     "confirm-checkout",
     "settings-voice",
     "settings-voice-error",
+    "settings-caller",
+    "settings-caller-error",
+    "caller-text",
 ];
 
 /// With `RUSTY_DARTS_SNAPSHOT=<file.ppm>`, renders the window into that file
@@ -254,6 +257,43 @@ fn say(ui: &AppWindow, shared: &Shared, text: &str, confidence: f32) {
     let ctx = voice_ui::context(ui, app);
     let action = app.voice.ctl.heard(app.voice.ctl.generation(), &r, ctx);
     voice_ui::apply(ui, shared, app, action);
+}
+
+fn demo_packs() -> Vec<darts_caller::PackInfo> {
+    let pack = |id: &str, name: &str, license: &str, description: &str, missing: usize| {
+        darts_caller::PackInfo {
+            id: id.into(),
+            dir: std::path::PathBuf::from("voices").join(id),
+            manifest: darts_caller::PackManifest {
+                name: name.into(),
+                language: "en-GB".into(),
+                author: "demo".into(),
+                license: license.into(),
+                version: "1.0.0".into(),
+                gender: None,
+                description: Some(description.into()),
+                source: None,
+            },
+            missing: (0..missing).map(|i| format!("score/{i}.wav")).collect(),
+        }
+    };
+    vec![
+        pack(
+            darts_caller::DEFAULT_PACK_ID,
+            "Cori (female)",
+            "CC-BY-4.0",
+            "British English, received pronunciation. Generated with Piper.",
+            0,
+        ),
+        pack("my-voice", "My voice", "Private", "Recorded at home", 412),
+        pack(
+            "en-gb-northern-male",
+            "Northern English (male)",
+            "CC-BY-SA-4.0",
+            "British English, northern accent. Generated with Piper.",
+            0,
+        ),
+    ]
 }
 
 fn demo_models() -> Vec<crate::voice::models::FoundModel> {
@@ -512,6 +552,35 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
             ui.set_screen(Screen::Settings);
             voice_ui::refresh_settings(ui, &a);
             voice_ui::push_mic(ui, &a);
+        }
+        "settings-caller" | "settings-caller-error" => {
+            let mut a = shared.borrow_mut();
+            voice_on(ui, &mut a);
+            a.caller.library = darts_caller::Library::new(demo_packs());
+            a.prefs.caller_pack = Some("en-gb-northern-male".into());
+            if screen == "settings-caller-error" {
+                a.caller.status =
+                    darts_caller::CallerStatus::Error("no audio output device".into());
+                a.caller.problems = vec![darts_caller::pack::PackProblem {
+                    dir: "voices/old-pack".into(),
+                    message: "pack.toml: missing field `license`".into(),
+                }];
+                a.prefs.caller_pack = Some("gone".into());
+                a.prefs.caller_muted = true;
+            }
+            ui.set_settings_focus_caller(true);
+            ui.set_screen(Screen::Settings);
+            crate::caller::refresh_settings(ui, &a);
+            voice_ui::push_mic(ui, &a);
+        }
+        "caller-text" => {
+            // No sound: what the caller would say is shown in the strip.
+            start(ui, shared, duo, 501, 3, TWO_FIFTY);
+            voice_on(ui, &mut shared.borrow_mut());
+            say(ui, shared, "sixty", 0.97);
+            let mut strip = ui.get_strip();
+            strip.caller = "60".into();
+            ui.set_strip(strip);
         }
         other => anyhow::bail!("unknown screen {other:?}; known: {}", SCREENS.join(", ")),
     }

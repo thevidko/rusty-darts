@@ -1013,7 +1013,7 @@ export component VoiceStrip inherits Rectangle {
             font-family: Theme.body-family;
             font-weight: Theme.semibold;
             color: root.alarm ? Theme.alarm : Theme.text;
-            text: root.strip.kind == StripKind.recorded ? Strings.recorded(root.strip.value) + "    " + root.undo-hint
+            text: (root.strip.kind == StripKind.recorded ? Strings.recorded(root.strip.value) + "    " + root.undo-hint
                 : root.strip.kind == StripKind.recorded-bust ? Strings.recorded-bust + "    " + root.undo-hint
                 : root.strip.kind == StripKind.heard ? Strings.heard(root.strip.text, root.strip.value) + "    " + root.undo-hint
                 : root.strip.kind == StripKind.heard-bust ? Strings.heard-bust(root.strip.text) + "    " + root.undo-hint
@@ -1035,7 +1035,8 @@ export component VoiceStrip inherits Rectangle {
                 : root.strip.kind == StripKind.nothing-to-undo ? Strings.nothing-to-undo
                 : root.strip.kind == StripKind.save-failed ? Strings.save-failed
                 : root.strip.kind == StripKind.match-won ? Strings.match-won
-                : Strings.mic-hint(root.mic.kind);
+                : Strings.mic-hint(root.mic.kind))
+                + (root.strip.caller != "" ? "    " + Strings.caller-said(root.strip.caller) : "");
         }
         menu-tab := MenuTab {
             horizontal-stretch: 0;
