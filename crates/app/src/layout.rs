@@ -25,6 +25,9 @@ pub const DIGIT_CELL_EM: f32 = 0.44;
 /// Cap height of the score font as a fraction of the font size.
 pub const CAP_HEIGHT_EM: f32 = 0.655;
 
+/// Active player's remaining score as a share of the window height.
+pub const ACTIVE_SCORE_SHARE: f32 = 0.45;
+
 /// Everything the game screen needs to place and size its content.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GameLayout {
@@ -53,10 +56,18 @@ pub struct GameLayout {
 
 /// Lays out the game screen for a window of `width` × `height` logical
 /// pixels with `players` players.
+#[cfg(test)]
 pub fn game_layout(width: f32, height: f32, players: usize) -> GameLayout {
-    let width = width.max(1.0);
+    game_layout_in(width, width, height, players)
+}
+
+/// Lays out the panels in an `area` that is narrower than the window while
+/// the on-screen keypad is open. The arrangement follows the window, so
+/// opening the keypad does not reshuffle the panels; sizes follow the area.
+pub fn game_layout_in(area: f32, window_width: f32, height: f32, players: usize) -> GameLayout {
+    let width = area.max(1.0);
     let height = height.max(1.0);
-    let narrow = width < 800.0 || height > width;
+    let narrow = window_width < 800.0 || height > window_width;
     let arrangement = match players {
         _ if narrow && players > 1 => Arrangement::Stacked,
         0 | 1 => Arrangement::Single,
@@ -83,11 +94,14 @@ pub fn game_layout(width: f32, height: f32, players: usize) -> GameLayout {
         Arrangement::Stacked => (width, body * active_share),
         _ => (width * active_share, body),
     };
-    // 50 % of the window height, limited by the panel width and by the room
-    // left after name, route and averages.
+    // 45 % of the window height (DESIGN.md: 40–48 %), limited by the panel
+    // width and by the room left after name, route and the quiet figures.
     let by_width = active_w * 0.88 / three_digits;
     let by_height = (active_h - name * 1.6 - route * 1.3 - small * 1.4) / CAP_HEIGHT_EM / 1.1;
-    let active_score = (height * 0.50).min(by_width).min(by_height).max(24.0);
+    let active_score = (height * ACTIVE_SCORE_SHARE)
+        .min(by_width)
+        .min(by_height)
+        .max(24.0);
 
     let others = players.saturating_sub(1).max(1) as f32;
     let other_score = match arrangement {
@@ -170,7 +184,7 @@ mod tests {
     }
 
     #[test]
-    fn active_score_is_about_half_the_height_on_a_wide_window() {
+    fn active_score_is_40_to_48_percent_of_the_height_on_a_wide_window() {
         for (w, h) in [
             (1280.0, 720.0),
             (2560.0, 1440.0),
@@ -179,7 +193,7 @@ mod tests {
         ] {
             let l = game_layout(w, h, 2);
             let share = l.active_score / h;
-            assert!((0.45..=0.55).contains(&share), "{w}x{h}: {share}");
+            assert!((0.40..=0.48).contains(&share), "{w}x{h}: {share}");
             let o = l.other_score / h;
             assert!((0.18..=0.22).contains(&o), "{w}x{h}: opponent {o}");
             assert!((0.09..=0.11).contains(&(l.route / h)));
@@ -227,6 +241,17 @@ mod tests {
         let l = game_layout(800.0, 1300.0, 2);
         assert!(l.name <= 40.0);
         assert!(l.route <= 72.0);
+    }
+
+    #[test]
+    fn keypad_area_keeps_the_arrangement_and_fits_the_score() {
+        let l = game_layout_in(800.0 - 256.0, 800.0, 600.0, 2);
+        assert_eq!(l.arrangement, Arrangement::Duo);
+        assert!(3.0 * DIGIT_CELL_EM * l.active_score <= 544.0 * l.active_share);
+        let full = game_layout(1280.0, 800.0, 3);
+        let squeezed = game_layout_in(1280.0 - 400.0, 1280.0, 800.0, 3);
+        assert_eq!(squeezed.arrangement, full.arrangement);
+        assert!(squeezed.active_score <= full.active_score);
     }
 
     #[test]

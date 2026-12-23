@@ -3,9 +3,10 @@
 
 use darts_core::checkout::{self, Suggestion};
 use darts_core::event::MatchConfig;
-use darts_core::stats::{LiveStats, MatchSummary};
+use darts_core::stats::{LiveStats, MatchSummary, PlayerTotals};
 use darts_core::x01::MatchState;
 
+use crate::prefs::PanelStat;
 use crate::rust_edge;
 
 /// Darts left at the start of a visit. In total entry, suggestions are
@@ -61,6 +62,67 @@ pub fn average_text(avg: Option<f64>) -> String {
     }
 }
 
+/// One quiet figure on a panel, ready to show after its label.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatValue {
+    pub kind: PanelStat,
+    /// "83.7", "33% (4/12)", "9"; "—" when unknown.
+    pub value: String,
+    /// Last visit only: it was a bust.
+    pub bust: bool,
+}
+
+/// The round the current leg is in: the next visit of the player to throw.
+/// Once the match is won, the last round played.
+pub fn leg_round(state: &MatchState) -> u32 {
+    let leg = state.current_leg();
+    let visits = |p: usize| leg.visits.iter().filter(|v| v.visit.player == p).count() as u32;
+    match state.current_player() {
+        Some(p) => visits(p) + 1,
+        None => (0..state.config().players.len())
+            .map(visits)
+            .max()
+            .unwrap_or(0)
+            .max(1),
+    }
+}
+
+/// The chosen figures for one player, in the order given.
+pub fn panel_stats(state: &MatchState, player: usize, chosen: &[PanelStat]) -> Vec<StatValue> {
+    let live = LiveStats::of(state, player);
+    // Match totals are only built when a figure needs them.
+    let totals = chosen
+        .iter()
+        .any(|k| matches!(k, PanelStat::First9 | PanelStat::Checkout))
+        .then(|| PlayerTotals::from_match(state, player));
+    chosen
+        .iter()
+        .map(|&kind| {
+            let (value, bust) = match kind {
+                PanelStat::LastVisit => match live.last_visit {
+                    Some(v) => (v.scored.to_string(), v.bust),
+                    None => ("—".to_owned(), false),
+                },
+                PanelStat::MatchAverage => (average_text(live.match_average), false),
+                PanelStat::LegAverage => (average_text(live.leg_average), false),
+                PanelStat::First9 => (
+                    average_text(totals.as_ref().and_then(PlayerTotals::first9_average)),
+                    false,
+                ),
+                PanelStat::Darts => (live.leg_darts.to_string(), false),
+                PanelStat::Round => (leg_round(state).to_string(), false),
+                PanelStat::Checkout => (
+                    totals
+                        .as_ref()
+                        .map_or_else(|| "—".to_owned(), |t| t.checkout_percentage().to_string()),
+                    false,
+                ),
+            };
+            StatValue { kind, value, bust }
+        })
+        .collect()
+}
+
 /// One player panel.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PanelView {
@@ -80,6 +142,10 @@ pub struct PanelView {
     pub sets: u8,
     pub darts_in_leg: u32,
     pub edge: rust_edge::Edge,
+    /// The figures chosen in settings.
+    pub stats: Vec<StatValue>,
+    /// Flakes for a won leg on this panel.
+    pub flakes: Vec<rust_edge::Flake>,
 }
 
 /// The whole game screen apart from transient messages.
@@ -112,7 +178,7 @@ fn focus_player(state: &MatchState) -> usize {
     state.current_player().or(state.winner()).unwrap_or(0)
 }
 
-pub fn game_view(state: &MatchState) -> GameView {
+pub fn game_view(state: &MatchState, chosen: &[PanelStat]) -> GameView {
     let config: &MatchConfig = state.config();
     let n = config.players.len();
     let start = state.start_score();
@@ -152,6 +218,9 @@ pub fn game_view(state: &MatchState) -> GameView {
                 sets: state.sets_won()[i],
                 darts_in_leg: live.leg_darts,
                 edge: rust_edge::edge(match_id, leg.number, i),
+                stats: panel_stats(state, i, chosen),
+                // The leg just won is the one before the current leg.
+                flakes: rust_edge::flakes(match_id, leg.number.saturating_sub(1), i),
             }
         })
         .collect();
@@ -313,7 +382,7 @@ mod tests {
         let mut s = Session::start(&NoLog, &mut src, config(3, 301, 1)).unwrap();
         s.record(&NoLog, &mut src, visit(0, 180, 3, Some(0)))
             .unwrap();
-        let v = game_view(s.state());
+        let v = game_view(s.state(), &PanelStat::defaults());
         assert_eq!(v.active, Some(1));
         assert!(v.panels[1].active && !v.panels[0].active);
         assert_eq!(v.order, vec![2, 0]);
@@ -330,9 +399,44 @@ mod tests {
         s.record(&NoLog, &mut src, visit(1, 0, 3, Some(0))).unwrap();
         s.record(&NoLog, &mut src, visit(2, 0, 3, Some(0))).unwrap();
         // Player 1 has 121 left: T20 T11 D14 per CHECKOUTS.md.
-        let v = game_view(s.state());
+        let v = game_view(s.state(), &PanelStat::defaults());
         assert_eq!(v.active, Some(0));
         assert_eq!(v.panels[0].route.targets.len(), 3);
+    }
+
+    #[test]
+    fn panel_stats_follow_the_choice_and_show_unknowns() {
+        let mut src = TestSource::default();
+        let mut s = Session::start(&NoLog, &mut src, config(2, 301, 1)).unwrap();
+        let all = PanelStat::ALL;
+        let none = panel_stats(s.state(), 0, &all);
+        let values: Vec<&str> = none.iter().map(|v| v.value.as_str()).collect();
+        assert_eq!(values, vec!["—", "—", "—", "—", "0", "1", "—"]);
+        s.record(&NoLog, &mut src, visit(0, 100, 3, Some(0)))
+            .unwrap();
+        s.record(&NoLog, &mut src, visit(1, 60, 3, Some(0)))
+            .unwrap();
+        s.record(&NoLog, &mut src, visit(0, 41, 3, Some(0)))
+            .unwrap();
+        // Player 1: 141 from 6 darts; player 2 to throw in round 2.
+        let p1 = panel_stats(s.state(), 0, &all);
+        let values: Vec<&str> = p1.iter().map(|v| v.value.as_str()).collect();
+        assert_eq!(values, vec!["41", "70.5", "70.5", "70.5", "6", "2", "—"]);
+        let busted = Visit {
+            bust: true,
+            points: None,
+            ..visit(1, 0, 3, None)
+        };
+        s.record(&NoLog, &mut src, busted).unwrap();
+        let last = panel_stats(s.state(), 1, &[PanelStat::LastVisit]);
+        assert!(last[0].bust);
+        // Round 3: player 1 to throw for the third time.
+        assert_eq!(leg_round(s.state()), 3);
+        // Player 1 checks out 160 with the third dart at a double.
+        s.record(&NoLog, &mut src, visit(0, 160, 3, Some(1)))
+            .unwrap();
+        let co = panel_stats(s.state(), 0, &[PanelStat::Checkout]);
+        assert_eq!(co[0].value, "100% (1/1)");
     }
 
     #[test]

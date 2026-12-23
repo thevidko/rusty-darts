@@ -8,7 +8,7 @@ import {
     SectionTitle, Body, Muted, ScreenHeader, FocusRing
 } from "widgets.slint";
 import {
-    RecentRow, PickPlayer, PlayerRow, SummaryPlayerData, SummaryLegData
+    RecentRow, PickPlayer, PlayerRow, SummaryPlayerData, SummaryLegData, StatChoice, StatKind
 } from "types.slint";
 
 // A centred content column that scrolls when the window is short.
@@ -593,7 +593,9 @@ export component SettingsScreen inherits Page {
     in property <int> theme-mode;
     in property <bool> reduced-motion;
     in property <bool> double-prompts;
+    in property <[StatChoice]> stat-choices;
     callback back();
+    callback set-stat(StatKind, bool);
     callback set-theme(int);
     callback set-reduced-motion(bool);
     callback set-double-prompts(bool);
@@ -618,6 +620,21 @@ export component SettingsScreen inherits Page {
         on-text: Strings.on;
         off-text: Strings.off;
         toggled(v) => { root.set-double-prompts(v); }
+    }
+    VerticalLayout {
+        spacing: Theme.s4;
+        Body { text: Strings.panel-stats; font-weight: Theme.semibold; }
+        Muted { text: Strings.panel-stats-hint; }
+    }
+    VerticalLayout {
+        spacing: Theme.s4;
+        for c in root.stat-choices: Toggle {
+            label: Strings.stat-name(c.kind);
+            checked: c.on;
+            on-text: Strings.on;
+            off-text: Strings.off;
+            toggled(v) => { root.set-stat(c.kind, v); }
+        }
     }
     SectionTitle { text: Strings.appearance; }
     HorizontalLayout {

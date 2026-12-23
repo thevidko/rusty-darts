@@ -111,13 +111,22 @@ impl Headless {
         .map_err(|e| anyhow::anyhow!("headless platform: {e}"))
     }
 
+    /// Steps the clock like a display would: timers, animations, then a
+    /// frame whenever something changed. Rendering matters: Slint starts an
+    /// animated binding only from a value that was evaluated before.
     fn advance_to(&self, ms: u64) {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let mut scratch = vec![Rgb8Pixel::new(0, 0, 0); w * h];
         let mut t = self.now.get().as_millis() as u64;
         while t < ms {
             t = (t + STEP_MS).min(ms);
             self.now.set(Duration::from_millis(t));
             slint::platform::update_timers_and_animations();
+            self.window.draw_if_needed(|r| {
+                r.render(&mut scratch, w);
+            });
         }
+        let _ = h;
     }
 
     fn capture(&self, path: &Path) -> anyhow::Result<()> {
@@ -165,6 +174,9 @@ impl Headless {
                     continue;
                 }
                 app::game_key(ui, shared, &key_text(word));
+                // A real key press comes with a frame of its own.
+                let t = self.now.get().as_millis() as u64;
+                self.advance_to(t + STEP_MS);
             }
             base = self.now.get().as_millis() as u64;
         }

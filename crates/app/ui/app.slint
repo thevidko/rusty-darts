@@ -11,12 +11,12 @@ import {
 import {
     PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
     BannerData, BannerKind, StatRow, RecentRow, PickPlayer, PlayerRow,
-    SummaryPlayerData, SummaryLegData, Screen
+    SummaryPlayerData, SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind
 } from "types.slint";
 
 export { Theme, Strings, PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
     BannerData, BannerKind, StatRow, RecentRow, PickPlayer, PlayerRow, SummaryPlayerData,
-    SummaryLegData, Screen }
+    SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind }
 
 export component AppWindow inherits Window {
     title: Strings.app-title;
@@ -86,14 +86,17 @@ export component AppWindow inherits Window {
     in property <QuestionData> question;
     in property <BannerData> banner;
     in property <int> flash-player: -1;
-    in property <duration> level-duration: Theme.rise;
+    in property <MotionKind> motion;
     in property <bool> uses-sets;
+    in property <bool> keypad-open;
+    in property <bool> keypad-pinned;
     in property <bool> stats-open;
     in property <bool> shortcuts-open;
     in property <bool> leave-open;
     in property <[StatRow]> stat-rows;
-    pure callback compute-layout(length, length, int) -> LayoutData;
+    pure callback compute-layout(length, length, length, int) -> LayoutData;
     callback game-key(string) -> bool;
+    callback toggle-pin();
     callback game-answer(int);
     callback leave-keep();
     callback leave-save();
@@ -125,6 +128,8 @@ export component AppWindow inherits Window {
     callback pl-set-show-archived(bool);
 
     // Settings
+    in property <[StatChoice]> stat-choices;
+    callback set-stat(StatKind, bool);
     callback set-theme(int);
     callback set-reduced-motion(bool);
 
@@ -173,19 +178,22 @@ export component AppWindow inherits Window {
 
     if root.screen == Screen.game: GameScreen {
         panels: root.panels;
-        layout: root.compute-layout(root.width, root.height, root.panels.length);
+        compute-layout(a, w, h, n) => { return root.compute-layout(a, w, h, n); }
         strip: root.strip;
         question: root.question;
         banner: root.banner;
         flash-player: root.flash-player;
-        level-duration: root.level-duration;
+        motion: root.motion;
         uses-sets: root.uses-sets;
+        keypad-open: root.keypad-open;
+        keypad-pinned: root.keypad-pinned;
         stats-open: root.stats-open;
         shortcuts-open: root.shortcuts-open;
         leave-open: root.leave-open;
         stat-rows: root.stat-rows;
         key(k) => { return root.game-key(k); }
         answer(v) => { root.game-answer(v); }
+        toggle-pin => { root.toggle-pin(); }
         leave-keep => { root.leave-keep(); }
         leave-save => { root.leave-save(); }
         leave-abandon => { root.leave-abandon(); }
@@ -226,7 +234,9 @@ export component AppWindow inherits Window {
         theme-mode: root.theme-mode;
         reduced-motion: root.reduced-motion;
         double-prompts: root.double-prompts;
+        stat-choices: root.stat-choices;
         back => { root.go-home(); }
+        set-stat(k, on) => { root.set-stat(k, on); }
         set-theme(i) => { root.set-theme(i); }
         set-reduced-motion(v) => { root.set-reduced-motion(v); }
         set-double-prompts(v) => { root.set-double-prompts(v); }

@@ -209,9 +209,60 @@ pub fn edge(match_id: u128, leg: u16, player: usize) -> Edge {
     }
 }
 
+/// One flake of rust falling off a panel when a leg is won.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Flake {
+    /// Start position as fractions of the panel width and height.
+    pub x: f32,
+    pub y: f32,
+    /// Size as a fraction of the panel height.
+    pub size: f32,
+    /// Sideways drift over the fall, as a fraction of the panel width.
+    pub drift: f32,
+    /// Start delay as a fraction of the flake window, 0 to 0.35.
+    pub delay: f32,
+    /// Turns over the fall, either way.
+    pub spin: f32,
+}
+
+/// Number of flakes per won leg: a handful, cheap to draw.
+pub const FLAKES: usize = 9;
+
+/// The flakes for a player's panel in a leg: fixed by the same seed as the
+/// edge, so a replayed leg drops the same flakes.
+pub fn flakes(match_id: u128, leg: u16, player: usize) -> Vec<Flake> {
+    let mut rng = SplitMix64::new(edge_seed(match_id, leg, player) ^ 0x464C_414B_4553_2121);
+    (0..FLAKES)
+        .map(|i| {
+            // Spread across the width in even bands so they never clump.
+            let band = 1.0 / FLAKES as f32;
+            Flake {
+                x: (i as f32 + rng.range(0.15, 0.85)) * band,
+                y: rng.range(0.04, 0.30),
+                size: rng.range(0.010, 0.026),
+                drift: rng.range(-0.05, 0.05),
+                delay: rng.range(0.0, 0.35),
+                spin: rng.range(-0.6, 0.6),
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flakes_are_fixed_per_leg_and_inside_the_panel() {
+        let a = flakes(7, 1, 0);
+        assert_eq!(a, flakes(7, 1, 0));
+        assert_ne!(a, flakes(7, 2, 0));
+        assert_eq!(a.len(), FLAKES);
+        for f in &a {
+            assert!((0.0..=1.0).contains(&f.x) && (0.0..=1.0).contains(&f.y));
+            assert!((0.0..=0.35).contains(&f.delay));
+        }
+    }
 
     #[test]
     fn prng_is_deterministic_and_matches_reference() {

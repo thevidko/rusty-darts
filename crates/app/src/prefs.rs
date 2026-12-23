@@ -8,6 +8,54 @@ pub const KEY_THEME: &str = "appearance.theme";
 pub const KEY_REDUCED_MOTION: &str = "appearance.reduced_motion";
 pub const KEY_DOUBLE_PROMPTS: &str = "game.double_prompts";
 pub const KEY_LAST_SETUP: &str = "game.last_setup";
+pub const KEY_PANEL_STATS: &str = "game.panel_stats";
+pub const KEY_KEYPAD_PINNED: &str = "game.keypad_pinned";
+
+/// A quiet figure a player panel can show (DESIGN.md "Panel statistics").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelStat {
+    LastVisit,
+    MatchAverage,
+    LegAverage,
+    First9,
+    /// Darts thrown in the current leg.
+    Darts,
+    /// The round of the current leg.
+    Round,
+    Checkout,
+}
+
+impl PanelStat {
+    /// Every figure, in the order panels show them.
+    pub const ALL: [PanelStat; 7] = [
+        PanelStat::LastVisit,
+        PanelStat::MatchAverage,
+        PanelStat::LegAverage,
+        PanelStat::First9,
+        PanelStat::Darts,
+        PanelStat::Round,
+        PanelStat::Checkout,
+    ];
+
+    /// The default choice: last visit, match average, darts thrown.
+    pub fn defaults() -> Vec<PanelStat> {
+        vec![
+            PanelStat::LastVisit,
+            PanelStat::MatchAverage,
+            PanelStat::Darts,
+        ]
+    }
+}
+
+/// Turns a figure on or off, keeping the display order and no duplicates.
+pub fn set_panel_stat(chosen: &mut Vec<PanelStat>, stat: PanelStat, on: bool) {
+    let mut set: Vec<PanelStat> = PanelStat::ALL
+        .into_iter()
+        .filter(|s| if *s == stat { on } else { chosen.contains(s) })
+        .collect();
+    std::mem::swap(chosen, &mut set);
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -65,6 +113,10 @@ pub struct Prefs {
     pub reduced_motion: bool,
     pub double_prompts: bool,
     pub last_setup: Option<Setup>,
+    /// Figures shown on player panels, in display order.
+    pub panel_stats: Vec<PanelStat>,
+    /// The on-screen keypad stays open after a visit.
+    pub keypad_pinned: bool,
 }
 
 impl Default for Prefs {
@@ -74,6 +126,8 @@ impl Default for Prefs {
             reduced_motion: false,
             double_prompts: true,
             last_setup: None,
+            panel_stats: PanelStat::defaults(),
+            keypad_pinned: false,
         }
     }
 }
@@ -95,6 +149,23 @@ impl Prefs {
                 .flatten()
                 .unwrap_or(d.double_prompts),
             last_setup: store.setting(KEY_LAST_SETUP).ok().flatten(),
+            panel_stats: store
+                .setting::<Vec<PanelStat>>(KEY_PANEL_STATS)
+                .ok()
+                .flatten()
+                .map(|v| {
+                    let mut s = Vec::new();
+                    for stat in v {
+                        set_panel_stat(&mut s, stat, true);
+                    }
+                    s
+                })
+                .unwrap_or(d.panel_stats),
+            keypad_pinned: store
+                .setting(KEY_KEYPAD_PINNED)
+                .ok()
+                .flatten()
+                .unwrap_or(d.keypad_pinned),
         }
     }
 
@@ -102,6 +173,8 @@ impl Prefs {
         store.set_setting(KEY_THEME, &self.theme)?;
         store.set_setting(KEY_REDUCED_MOTION, &self.reduced_motion)?;
         store.set_setting(KEY_DOUBLE_PROMPTS, &self.double_prompts)?;
+        store.set_setting(KEY_PANEL_STATS, &self.panel_stats)?;
+        store.set_setting(KEY_KEYPAD_PINNED, &self.keypad_pinned)?;
         if let Some(s) = &self.last_setup {
             store.set_setting(KEY_LAST_SETUP, s)?;
         }
@@ -125,9 +198,43 @@ mod tests {
                 players: vec![PlayerId(7)],
                 ..Setup::default()
             }),
+            panel_stats: vec![PanelStat::First9, PanelStat::Checkout],
+            keypad_pinned: true,
         };
         p.save(&store).unwrap();
         assert_eq!(Prefs::load(&store), p);
+    }
+
+    #[test]
+    fn panel_stats_keep_display_order_without_duplicates() {
+        let mut s = PanelStat::defaults();
+        set_panel_stat(&mut s, PanelStat::Checkout, true);
+        set_panel_stat(&mut s, PanelStat::LegAverage, true);
+        set_panel_stat(&mut s, PanelStat::LegAverage, true);
+        assert_eq!(
+            s,
+            vec![
+                PanelStat::LastVisit,
+                PanelStat::MatchAverage,
+                PanelStat::LegAverage,
+                PanelStat::Darts,
+                PanelStat::Checkout
+            ]
+        );
+        set_panel_stat(&mut s, PanelStat::LastVisit, false);
+        assert_eq!(s[0], PanelStat::MatchAverage);
+        let store = Store::open_in_memory().unwrap();
+        store
+            .set_setting(
+                KEY_PANEL_STATS,
+                &vec![PanelStat::Round, PanelStat::LastVisit],
+            )
+            .unwrap();
+        assert_eq!(
+            Prefs::load(&store).panel_stats,
+            vec![PanelStat::LastVisit, PanelStat::Round],
+            "stored figures come back in display order"
+        );
     }
 
     #[test]

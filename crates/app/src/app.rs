@@ -15,34 +15,40 @@ use darts_storage::{PlayerRecord, Store, StoreError, normalize_name};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::input::TypedTotal;
-use crate::layout::{Arrangement, game_layout};
-use crate::prefs::{Prefs, Setup, ThemeMode};
+use crate::layout::{Arrangement, game_layout_in};
+use crate::prefs::{PanelStat, Prefs, Setup, ThemeMode, set_panel_stat};
 use crate::session::{Session, SessionError, SystemSource, now};
 use crate::view::{self, average_text, game_view, summary_view};
 use crate::visit_flow::{Entry, Question, Refusal, Step, VisitFlow};
 use crate::{
-    AppWindow, BannerData, BannerKind, LayoutData, PanelData, PickPlayer, PlayerRow, QuestionData,
-    QuestionKind, RecentRow, Screen, StatRow, Strings, StripData, StripKind, SummaryLegData,
+    AppWindow, BannerData, BannerKind, Flake, LayoutData, MotionKind, PanelData,
+    PanelStat as UiStat, PickPlayer, PlayerRow, QuestionData, QuestionKind, RecentRow, Screen,
+    StatChoice, StatKind, StatRow, Strings, StripData, StripKind, SummaryLegData,
     SummaryPlayerData, Theme,
 };
 
-/// Motion durations in milliseconds (DESIGN.md "Motion").
+/// Timings in milliseconds for sequences run from Rust (DESIGN.md
+/// "Motion"). The animations themselves are Slint tokens in theme.slint.
 mod motion {
-    pub const RISE: i64 = 400;
-    pub const FALL: i64 = 250;
-    pub const BUST_UP: u64 = 250;
-    pub const LEG_HOLD: u64 = 400 + 800;
+    /// Rust rising to the top of a won leg (Theme.rise).
+    pub const RISE: u64 = 700;
+    /// A won leg holds, flakes falling, before the rust falls away.
+    pub const LEG_HOLD: u64 = RISE + 800;
     pub const BANNER: u64 = 1500;
     pub const TON_80: u64 = 1200;
-    pub const MATCH_TO_SUMMARY: u64 = 2000;
+    pub const MATCH_TO_SUMMARY: u64 = 2400;
 }
 
-/// How the rust should move after a change.
+/// How the panels should move after a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Anim {
     Instant,
-    Rise,
-    Fall,
+    /// A recorded visit: the score counts down, rust rises, turn swaps.
+    Record,
+    /// An undo: the score counts back up, rust falls, turn swaps back.
+    Undo,
+    /// A won leg: rust fills the winner's panel; scores reset at once.
+    Leg,
 }
 
 #[derive(Debug, Default)]
@@ -77,6 +83,10 @@ pub struct App {
     pub freeze: bool,
     pub panels: Rc<VecModel<PanelData>>,
     pub stats_open: bool,
+    /// Per player: how many moments (bust, 180, won leg) were played, and
+    /// the last one. Each new count plays its motion once.
+    pub pulses: Vec<(i32, BannerKind)>,
+    pub keypad_open: bool,
 }
 
 pub type Shared = Rc<RefCell<App>>;
@@ -99,6 +109,8 @@ impl App {
             freeze: false,
             panels: Rc::new(VecModel::default()),
             stats_open: false,
+            pulses: Vec::new(),
+            keypad_open: false,
         }
     }
 }
@@ -143,6 +155,47 @@ pub fn apply_theme(ui: &AppWindow, app: &mut App) {
     ui.set_theme_mode(app.prefs.theme.index());
     ui.set_reduced_motion(app.prefs.reduced_motion);
     ui.set_double_prompts(app.prefs.double_prompts);
+    ui.set_keypad_pinned(app.prefs.keypad_pinned);
+    ui.set_stat_choices(stat_choices(&app.prefs.panel_stats));
+}
+
+fn ui_stat_kind(k: PanelStat) -> StatKind {
+    match k {
+        PanelStat::LastVisit => StatKind::LastVisit,
+        PanelStat::MatchAverage => StatKind::MatchAverage,
+        PanelStat::LegAverage => StatKind::LegAverage,
+        PanelStat::First9 => StatKind::First9,
+        PanelStat::Darts => StatKind::Darts,
+        PanelStat::Round => StatKind::Round,
+        PanelStat::Checkout => StatKind::Checkout,
+    }
+}
+
+fn panel_stat_of(k: StatKind) -> PanelStat {
+    PanelStat::ALL
+        .into_iter()
+        .find(|p| ui_stat_kind(*p) == k)
+        .unwrap_or(PanelStat::LastVisit)
+}
+
+fn stat_choices(chosen: &[PanelStat]) -> ModelRc<StatChoice> {
+    let rows: Vec<StatChoice> = PanelStat::ALL
+        .into_iter()
+        .map(|k| StatChoice {
+            kind: ui_stat_kind(k),
+            on: chosen.contains(&k),
+        })
+        .collect();
+    ModelRc::new(VecModel::from(rows))
+}
+
+pub fn set_stat(ui: &AppWindow, app: &mut App, kind: StatKind, on: bool) {
+    set_panel_stat(&mut app.prefs.panel_stats, panel_stat_of(kind), on);
+    save_prefs(app);
+    ui.set_stat_choices(stat_choices(&app.prefs.panel_stats));
+    if app.session.is_some() {
+        refresh_game(ui, app, Anim::Instant);
+    }
 }
 
 fn save_prefs(app: &App) {
@@ -511,9 +564,12 @@ pub fn enter_game(ui: &AppWindow, app: &mut App) {
     ui.set_stats_open(false);
     ui.set_shortcuts_open(false);
     ui.set_leave_open(false);
+    app.keypad_open = app.prefs.keypad_pinned;
+    ui.set_keypad_open(app.keypad_open);
     set_strip(ui, StripKind::Idle, 0);
     // Replace the model so panels start at their level without animating.
     app.panels = Rc::new(VecModel::default());
+    app.pulses.clear();
     ui.set_panels(ModelRc::from(app.panels.clone()));
     refresh_game(ui, app, Anim::Instant);
     let won = app
@@ -532,10 +588,32 @@ pub fn set_strip(ui: &AppWindow, kind: StripKind, value: i32) {
         kind,
         value,
         digits: SharedString::new(),
+        last: SharedString::new(),
     });
 }
 
-fn panel_data(p: &view::PanelView, slot: usize) -> PanelData {
+fn panel_data(p: &view::PanelView, slot: usize, pulse: (i32, BannerKind)) -> PanelData {
+    let stats: Vec<UiStat> = p
+        .stats
+        .iter()
+        .map(|s| UiStat {
+            kind: ui_stat_kind(s.kind),
+            value: ss(&s.value),
+            bust: s.bust,
+        })
+        .collect();
+    let flakes: Vec<Flake> = p
+        .flakes
+        .iter()
+        .map(|f| Flake {
+            x: f.x,
+            y: f.y,
+            size: f.size,
+            drift: f.drift,
+            delay: f.delay,
+            spin: f.spin,
+        })
+        .collect();
     PanelData {
         index: p.index as i32,
         name: ss(&p.name),
@@ -554,27 +632,47 @@ fn panel_data(p: &view::PanelView, slot: usize) -> PanelData {
         sets: i32::from(p.sets),
         darts: p.darts_in_leg as i32,
         edge_fill: ss(&p.edge.fill),
+        stats: ModelRc::new(VecModel::from(stats)),
+        pulse: pulse.0,
+        moment: pulse.1,
+        flakes: ModelRc::new(VecModel::from(flakes)),
     }
+}
+
+/// Plays a moment (bust, 180, won leg) on a player's panel.
+fn pulse(app: &mut App, player: usize, kind: BannerKind) {
+    if app.pulses.len() <= player {
+        app.pulses.resize(player + 1, (0, BannerKind::None));
+    }
+    let p = &mut app.pulses[player];
+    p.0 += 1;
+    p.1 = kind;
 }
 
 pub fn refresh_game(ui: &AppWindow, app: &mut App, anim: Anim) {
     let Some(session) = &app.session else { return };
     let state = session.state();
-    let v = game_view(state);
-    let reduced = app.prefs.reduced_motion;
-    let ms = match anim {
-        _ if reduced => 0,
-        Anim::Instant => 0,
-        Anim::Rise => motion::RISE,
-        Anim::Fall => motion::FALL,
-    };
-    ui.set_level_duration(ms);
+    let v = game_view(state, &app.prefs.panel_stats);
+    // Set before the panels change: Slint picks durations from it.
+    ui.set_motion(match anim {
+        Anim::Instant => MotionKind::Instant,
+        Anim::Record => MotionKind::Record,
+        Anim::Undo => MotionKind::Undo,
+        Anim::Leg => MotionKind::Leg,
+    });
     let n = v.panels.len();
     let focus = v.active.or(state.winner()).unwrap_or(0);
+    let pulses = &app.pulses;
     let rows: Vec<PanelData> = v
         .panels
         .iter()
-        .map(|p| panel_data(p, (p.index + n - focus) % n))
+        .map(|p| {
+            let pulse = pulses
+                .get(p.index)
+                .copied()
+                .unwrap_or((0, BannerKind::None));
+            panel_data(p, (p.index + n - focus) % n, pulse)
+        })
         .collect();
     if app.panels.row_count() == rows.len() {
         for (i, r) in rows.into_iter().enumerate() {
@@ -625,9 +723,34 @@ fn key_is(text: &str, key: slint::platform::Key) -> bool {
     text == SharedString::from(key).as_str()
 }
 
+/// The digit a number pad key sends with Num Lock off (End = 1, Down = 2
+/// …), or Backspace for its Delete key. Keypad 5 sends nothing then, so
+/// it has no mapping.
+pub fn numpad_key(text: &str) -> Option<SharedString> {
+    use slint::platform::Key;
+    let digits = [
+        (Key::Insert, "0"),
+        (Key::End, "1"),
+        (Key::DownArrow, "2"),
+        (Key::PageDown, "3"),
+        (Key::LeftArrow, "4"),
+        (Key::RightArrow, "6"),
+        (Key::Home, "7"),
+        (Key::UpArrow, "8"),
+        (Key::PageUp, "9"),
+    ];
+    if let Some((_, d)) = digits.into_iter().find(|(k, _)| key_is(text, *k)) {
+        return Some(SharedString::from(d));
+    }
+    key_is(text, Key::Delete).then(|| SharedString::from(Key::Backspace))
+}
+
 /// Handles a key on the game screen. Returns true when it was used.
+/// The on-screen keypad sends its keys here too.
 pub fn game_key(ui: &AppWindow, shared: &Shared, text: &str) -> bool {
     use slint::platform::Key;
+    let mapped = numpad_key(text);
+    let text = mapped.as_deref().unwrap_or(text);
     let mut app = shared.borrow_mut();
     let app = &mut *app;
     let esc = key_is(text, Key::Escape);
@@ -709,6 +832,10 @@ pub fn game_key(ui: &AppWindow, shared: &Shared, text: &str) -> bool {
             ui.set_stats_open(app.stats_open);
             true
         }
+        "k" | "K" => {
+            set_keypad(ui, app, !app.keypad_open);
+            true
+        }
         "f" | "F" => {
             let w = ui.window();
             w.set_fullscreen(!w.is_fullscreen());
@@ -744,11 +871,25 @@ fn shared_clone(shared: &Shared) -> Shared {
 }
 
 fn show_typed(ui: &AppWindow, app: &App) {
+    let typed = app.typed.as_str();
+    let split = typed.len().saturating_sub(1);
     ui.set_strip(StripData {
         kind: StripKind::Typing,
         value: 0,
-        digits: ss(app.typed.as_str()),
+        digits: ss(&typed[..split]),
+        last: ss(&typed[split..]),
     });
+}
+
+pub fn set_keypad(ui: &AppWindow, app: &mut App, open: bool) {
+    app.keypad_open = open;
+    ui.set_keypad_open(open);
+}
+
+pub fn toggle_pin(ui: &AppWindow, app: &mut App) {
+    app.prefs.keypad_pinned = !app.prefs.keypad_pinned;
+    save_prefs(app);
+    ui.set_keypad_pinned(app.prefs.keypad_pinned);
 }
 
 fn enter(ui: &AppWindow, shared: Shared, app: &mut App, entry: Entry) {
@@ -841,9 +982,13 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
     let sets_after: u32 = st.sets_won().iter().map(|&s| u32::from(s)).sum();
     let match_won = st.winner().is_some();
     let name = st.config().players[player].name.clone();
-    // The statistics overlay closes by itself on the next visit.
+    // The statistics overlay closes by itself on the next visit; the
+    // keypad slides back unless pinned.
     app.stats_open = false;
     ui.set_stats_open(false);
+    if !app.prefs.keypad_pinned && app.keypad_open {
+        set_keypad(ui, app, false);
+    }
     if bust {
         set_strip(ui, StripKind::RecordedBust, 0);
     } else {
@@ -861,7 +1006,10 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
         return;
     }
     if bust {
-        refresh_game(ui, app, Anim::Instant);
+        // Shake, rust jump and the word: all in Slint, on the panel's
+        // moment clock.
+        pulse(app, player, BannerKind::Bust);
+        refresh_game(ui, app, Anim::Record);
         show_banner(
             ui,
             &shared,
@@ -871,22 +1019,12 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
             &name,
             motion::BANNER,
         );
-        if !app.prefs.reduced_motion {
-            ui.set_level_duration(motion::BUST_UP as i64);
-            ui.set_flash_player(player as i32);
-            let weak = ui.as_weak();
-            let freeze = app.freeze;
-            if !freeze {
-                slint::Timer::single_shot(Duration::from_millis(motion::BUST_UP), move || {
-                    if let Some(ui) = weak.upgrade() {
-                        ui.set_flash_player(-1);
-                    }
-                });
-            }
-        }
         return;
     }
-    refresh_game(ui, app, Anim::Rise);
+    if points == Some(180) {
+        pulse(app, player, BannerKind::TonEighty);
+    }
+    refresh_game(ui, app, Anim::Record);
     if points == Some(180) {
         show_banner(
             ui,
@@ -948,15 +1086,17 @@ fn leg_won_motion(
     } else {
         motion::LEG_HOLD
     };
-    // Rust fills the winner's panel, holds, then falls away to bare steel.
-    refresh_game(ui, app, Anim::Rise);
+    // Rust fills the winner's panel, flakes fall off as it holds, then it
+    // falls away to bare steel.
+    pulse(app, player, kind);
+    refresh_game(ui, app, Anim::Leg);
     if !reduced {
         ui.set_flash_player(player as i32);
     }
     let hold_total = if kind == BannerKind::Match {
         motion::MATCH_TO_SUMMARY
     } else {
-        hold + motion::RISE as u64
+        hold
     };
     show_banner(ui, &shared, app, kind, player, name, hold_total);
     if app.freeze {
@@ -967,7 +1107,7 @@ fn leg_won_motion(
     let shared2 = shared.clone();
     slint::Timer::single_shot(Duration::from_millis(hold), move || {
         let Some(ui) = weak.upgrade() else { return };
-        ui.set_level_duration(if reduced { 0 } else { motion::RISE });
+        ui.set_motion(MotionKind::LegClear);
         ui.set_flash_player(-1);
         let _ = &shared2;
     });
@@ -1003,7 +1143,7 @@ pub fn undo(ui: &AppWindow, app: &mut App) {
             if ui.get_screen() == Screen::Summary {
                 ui.set_screen(Screen::Game);
             }
-            refresh_game(ui, app, Anim::Fall);
+            refresh_game(ui, app, Anim::Undo);
         }
         Err(e) => {
             eprintln!("rusty-darts: undo failed: {e}");
@@ -1195,8 +1335,10 @@ pub fn pl_set_archived(ui: &AppWindow, app: &mut App, id: &str, archived: bool) 
 // ---------------------------------------------------------------------------
 // Wiring
 
-pub fn layout_data(width: f32, height: f32, players: i32) -> LayoutData {
-    let l = game_layout(width, height, players.max(1) as usize);
+/// Layout for the panels' `area` (the window less the keypad) in a window
+/// of `width` × `height`.
+pub fn layout_data(area: f32, width: f32, height: f32, players: i32) -> LayoutData {
+    let l = game_layout_in(area, width, height, players.max(1) as usize);
     LayoutData {
         arrangement: match l.arrangement {
             Arrangement::Single => 0,
@@ -1306,6 +1448,10 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
             answer(&ui, shared2.clone(), &mut app, v.clamp(0, 9) as u8);
         });
     }
+    on!(ui, shared, on_toggle_pin, |ui, app| toggle_pin(&ui, app));
+    on!(ui, shared, on_set_stat, |ui, app, k, on| set_stat(
+        &ui, app, k, on
+    ));
     on!(ui, shared, on_leave_keep, |ui, _app| ui
         .set_leave_open(false));
     on!(ui, shared, on_leave_save, |ui, app| leave(&ui, app, false));
@@ -1362,6 +1508,24 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numpad_keys_without_num_lock_are_digits() {
+        use slint::platform::Key;
+        let k = |key: Key| SharedString::from(key);
+        assert_eq!(numpad_key(&k(Key::End)).as_deref(), Some("1"));
+        assert_eq!(numpad_key(&k(Key::DownArrow)).as_deref(), Some("2"));
+        assert_eq!(numpad_key(&k(Key::PageDown)).as_deref(), Some("3"));
+        assert_eq!(numpad_key(&k(Key::LeftArrow)).as_deref(), Some("4"));
+        assert_eq!(numpad_key(&k(Key::RightArrow)).as_deref(), Some("6"));
+        assert_eq!(numpad_key(&k(Key::Home)).as_deref(), Some("7"));
+        assert_eq!(numpad_key(&k(Key::UpArrow)).as_deref(), Some("8"));
+        assert_eq!(numpad_key(&k(Key::PageUp)).as_deref(), Some("9"));
+        assert_eq!(numpad_key(&k(Key::Insert)).as_deref(), Some("0"));
+        assert_eq!(numpad_key(&k(Key::Delete)), Some(k(Key::Backspace)));
+        assert_eq!(numpad_key("5"), None);
+        assert_eq!(numpad_key("u"), None);
+    }
 
     #[test]
     fn civil_dates() {

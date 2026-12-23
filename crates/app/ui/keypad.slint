@@ -1,0 +1,198 @@
+// The on-screen keypad (DESIGN.md "On-screen keypad"): for mouse or touch,
+// and keyboards whose number keys do not send digits. Every key goes
+// through the same handler as the keyboard.
+//
+// Keys are TouchAreas without a FocusScope: the first click counts, and
+// keyboard focus stays on the game.
+
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+
+component KeypadKey inherits Rectangle {
+    in property <string> label;
+    in property <string> key;
+    in property <bool> primary;
+    in property <bool> selected;
+    in property <length> font-size;
+    in property <bool> numeral: true;
+    callback pressed(string);
+
+    border-radius: Theme.radius;
+    background: primary ? Theme.text : selected ? Theme.verdigris : Theme.plate;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.pressed(root.key); }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.pressed(root.key); }
+    }
+    Rectangle {
+        border-radius: Theme.radius;
+        background: touch.pressed ? (root.primary || root.selected ? Theme.steel.with-alpha(0.22) : Theme.text.with-alpha(0.16))
+            : touch.has-hover ? (root.primary || root.selected ? Theme.steel.with-alpha(0.1) : Theme.text.with-alpha(0.07))
+            : transparent;
+        animate background { duration: Theme.press; }
+    }
+    Text {
+        // A press nudges the label down: the key feels pushed.
+        y: touch.pressed ? 2px : 0;
+        animate y { duration: Theme.press; }
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        font-family: root.numeral ? Theme.score-family : Theme.body-family;
+        font-weight: root.numeral ? Theme.extrabold : Theme.semibold;
+        font-size: root.font-size;
+        color: root.primary || root.selected ? Theme.steel : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component Keypad inherits Rectangle {
+    in property <bool> pinned;
+    callback key(string);
+    callback toggle-pin();
+
+    background: Theme.steel;
+    // Clicks between keys do not reach the panels below.
+    TouchArea { }
+    // A seam against the panels.
+    Rectangle {
+        x: 0;
+        width: 1px;
+        background: Theme.plate;
+    }
+
+    property <length> pad: Theme.s12;
+    property <length> gap: Theme.s8;
+    property <length> head-h: Theme.control-height;
+    property <length> key-h: (self.height - 2 * pad - head-h - 5 * gap) / 5;
+    property <length> key-w: (self.width - 2 * pad - 2 * gap) / 3;
+    property <length> digit-size: Math.max(Theme.size-large, Math.min(key-h * 0.55, key-w * 0.55));
+    property <length> word-size: Math.max(Theme.size-small, Math.min(Theme.size-large, key-h * 0.28, key-w * 0.2));
+
+    VerticalLayout {
+        padding: root.pad;
+        spacing: root.gap;
+        HorizontalLayout {
+            height: root.head-h;
+            spacing: root.gap;
+            Text {
+                text: Strings.keypad;
+                font-size: Theme.size-body;
+                font-weight: Theme.semibold;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            KeypadKey {
+                width: Math.max(88px, root.key-w);
+                label: root.pinned ? Strings.keypad-pinned : Strings.keypad-pin;
+                key: "";
+                selected: root.pinned;
+                numeral: false;
+                font-size: Theme.size-body;
+                accessible-checked: root.pinned;
+                pressed => { root.toggle-pin(); }
+            }
+        }
+        for row in [["7", "8", "9"], ["4", "5", "6"], ["1", "2", "3"]]: HorizontalLayout {
+            spacing: root.gap;
+            for k in row: KeypadKey {
+                label: k;
+                key: k;
+                font-size: root.digit-size;
+                pressed(t) => { root.key(t); }
+            }
+        }
+        HorizontalLayout {
+            spacing: root.gap;
+            KeypadKey {
+                label: Strings.key-delete;
+                key: Key.Backspace;
+                numeral: false;
+                font-size: root.word-size;
+                pressed(t) => { root.key(t); }
+            }
+            KeypadKey {
+                label: "0";
+                key: "0";
+                font-size: root.digit-size;
+                pressed(t) => { root.key(t); }
+            }
+            KeypadKey {
+                label: Strings.key-enter;
+                key: "\n";
+                primary: true;
+                numeral: false;
+                font-size: root.word-size;
+                pressed(t) => { root.key(t); }
+            }
+        }
+        HorizontalLayout {
+            spacing: root.gap;
+            KeypadKey {
+                label: Strings.bust;
+                key: "b";
+                numeral: false;
+                font-size: root.word-size;
+                pressed(t) => { root.key(t); }
+            }
+            KeypadKey {
+                label: Strings.key-undo;
+                key: "u";
+                numeral: false;
+                font-size: root.word-size;
+                pressed(t) => { root.key(t); }
+            }
+        }
+    }
+}
+
+// The keypad's tab at the right end of the voice strip: a small grid of
+// keys and the shortcut.
+export component KeypadTab inherits Rectangle {
+    in property <bool> open;
+    in property <length> size;
+    callback toggle();
+    border-radius: Theme.radius;
+    background: open ? Theme.text : touch.has-hover ? Theme.steel.with-alpha(0.6) : Theme.steel.with-alpha(0.35);
+    animate background { duration: Theme.press; }
+    accessible-role: button;
+    accessible-label: Strings.keypad-tab;
+    accessible-checked: open;
+    accessible-action-default => { root.toggle(); }
+    width: grid.width + label.preferred-width + 3 * Theme.s12;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggle(); }
+    }
+    grid := Rectangle {
+        x: Theme.s12;
+        y: (parent.height - self.height) / 2;
+        width: root.size;
+        height: root.size * 4 / 3;
+        for i in 12: Rectangle {
+            property <length> cell: parent.width / 3;
+            x: Math.mod(i, 3) * self.cell + self.cell * 0.15;
+            y: Math.floor(i / 3) * self.cell + self.cell * 0.15;
+            width: self.cell * 0.7;
+            height: self.width;
+            border-radius: 1.5px;
+            background: root.open ? Theme.steel : Theme.text-muted;
+        }
+    }
+    label := Text {
+        x: grid.x + grid.width + Theme.s12;
+        height: parent.height;
+        text: Strings.keypad-key;
+        font-size: Theme.size-small;
+        font-weight: Theme.semibold;
+        color: root.open ? Theme.steel : Theme.text-muted;
+        vertical-alignment: center;
+    }
+}

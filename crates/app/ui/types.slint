@@ -1,5 +1,38 @@
 // Data passed from Rust to the UI.
 
+// A quiet figure on a player panel (DESIGN.md "Panel statistics").
+export enum StatKind { last-visit, match-average, leg-average, first9, darts, round, checkout }
+
+export struct PanelStat {
+    kind: StatKind,
+    // Ready to show: "83.7", "33% (4/12)", "—".
+    value: string,
+    // Last visit only: it was a bust.
+    bust: bool,
+}
+
+// A figure in settings and whether panels show it.
+export struct StatChoice {
+    kind: StatKind,
+    on: bool,
+}
+
+// One flake of rust falling off a won leg. Fractions of the panel size;
+// delay is a fraction of the flake window.
+export struct Flake {
+    x: float,
+    y: float,
+    size: float,
+    drift: float,
+    delay: float,
+    spin: float,
+}
+
+export enum BannerKind { none, bust, ton-eighty, leg, set, match }
+
+// How the next change to the panels should move.
+export enum MotionKind { instant, record, undo, leg, leg-clear }
+
 export struct PanelData {
     index: int,
     name: string,
@@ -21,6 +54,14 @@ export struct PanelData {
     sets: int,
     darts: int,
     edge-fill: string,
+    // The quiet figures chosen in settings, in display order.
+    stats: [PanelStat],
+    // Counts this player's bust, 180 and leg-won moments; each change
+    // plays that moment's motion once.
+    pulse: int,
+    // Which moment the last pulse was.
+    moment: BannerKind,
+    flakes: [Flake],
 }
 
 export struct LayoutData {
@@ -56,7 +97,9 @@ export enum StripKind {
 export struct StripData {
     kind: StripKind,
     value: int,
+    // Typing: the digits before the last one, and the last one, which pops.
     digits: string,
+    last: string,
 }
 
 export enum QuestionKind { none, checkout-dart, darts-at-double }
@@ -66,8 +109,6 @@ export struct QuestionData {
     first: int,
     last: int,
 }
-
-export enum BannerKind { none, bust, ton-eighty, leg, set, match }
 
 export struct BannerData {
     kind: BannerKind,

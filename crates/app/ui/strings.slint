@@ -2,6 +2,8 @@
 // can be added later. Sentence case. Wording per DESIGN.md "Wording".
 // Dart notation (T20, D16, BULL) and numbers come from Rust as data.
 
+import { StatKind } from "types.slint";
+
 export global Strings {
     out property <string> app-title: "Rusty Darts";
 
@@ -55,6 +57,29 @@ export global Strings {
     public pure function last-visit(n: int) -> string { "last " + n }
     out property <string> last-bust: "last bust";
     public pure function average(a: string) -> string { "average " + a }
+    // Quiet figures on a panel: a short label and the value.
+    public pure function stat-label(kind: StatKind) -> string {
+        kind == StatKind.last-visit ? "last"
+            : kind == StatKind.match-average ? "average"
+            : kind == StatKind.leg-average ? "leg"
+            : kind == StatKind.first9 ? "first 9"
+            : kind == StatKind.darts ? "darts"
+            : kind == StatKind.round ? "round"
+            : "checkout"
+    }
+    public pure function panel-stat(kind: StatKind, value: string, bust: bool) -> string {
+        kind == StatKind.last-visit && bust ? "last bust" : stat-label(kind) + " " + value
+    }
+    // The same figures named in full, for settings.
+    public pure function stat-name(kind: StatKind) -> string {
+        kind == StatKind.last-visit ? "Last visit"
+            : kind == StatKind.match-average ? "Match average"
+            : kind == StatKind.leg-average ? "Leg average"
+            : kind == StatKind.first9 ? "First 9 average"
+            : kind == StatKind.darts ? "Darts thrown in the leg"
+            : kind == StatKind.round ? "Round of the leg"
+            : "Checkout %"
+    }
     public pure function leaves(n: int) -> string { "leaves " + n }
     out property <string> bust: "Bust";
     public pure function leg-to(name: string) -> string { "Leg to " + name }
@@ -79,6 +104,16 @@ export global Strings {
     out property <string> match-won: "Match over. Press U to undo the last visit.";
     out property <string> shortcuts-hint: "? shortcuts";
 
+    // On-screen keypad
+    out property <string> keypad: "Keypad";
+    out property <string> keypad-pin: "Pin";
+    out property <string> keypad-pinned: "Pinned";
+    out property <string> key-delete: "Delete";
+    out property <string> key-enter: "Enter";
+    out property <string> key-undo: "Undo";
+    out property <string> keypad-key: "K";
+    out property <string> keypad-tab: "Keypad (K)";
+
     // Questions after a visit
     out property <string> which-dart: "Which dart finished it?";
     out property <string> darts-at-double: "How many darts were at a double?";
@@ -100,7 +135,7 @@ export global Strings {
     // Shortcuts (?)
     out property <string> shortcuts: "Shortcuts";
     out property <string> key-digits: "0–9, Enter";
-    out property <string> key-digits-do: "Type and record a total";
+    out property <string> key-digits-do: "Type and record a total. The number pad works with Num Lock off too.";
     out property <string> key-backspace: "Backspace";
     out property <string> key-backspace-do: "Delete a digit";
     out property <string> key-u: "U";
@@ -113,6 +148,8 @@ export global Strings {
     out property <string> key-s-do: "Match statistics";
     out property <string> key-f: "F";
     out property <string> key-f-do: "Full screen";
+    out property <string> key-k: "K";
+    out property <string> key-k-do: "Show or hide the on-screen keypad";
     out property <string> key-help: "?";
     out property <string> key-help-do: "Show all shortcuts";
     out property <string> key-esc: "Esc";
@@ -158,6 +195,8 @@ export global Strings {
     out property <string> reduced-motion: "Reduced motion";
     out property <string> reduced-motion-hint: "Every change is instant. Words still appear.";
     out property <string> game: "Game";
+    out property <string> panel-stats: "Figures under each score";
+    out property <string> panel-stats-hint: "Pick the quiet figures each player panel shows. In a narrow window they are left out first.";
     out property <string> voice: "Voice";
     out property <string> voice-coming: "Voice input comes in a later version. Until then, type scores.";
     out property <string> caller: "Caller";

@@ -21,6 +21,7 @@ pub const SCREENS: &[&str] = &[
     "game-501",
     "game-250",
     "game-checkout",
+    "all-stats",
     "typing",
     "not-possible",
     "voice-later",
@@ -217,6 +218,10 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
         "game-501" => start(ui, shared, duo, 501, 3, &[]),
         "game-250" => start(ui, shared, duo, 501, 3, TWO_FIFTY),
         "game-checkout" => start(ui, shared, duo, 501, 3, CHECKOUT),
+        "all-stats" => {
+            shared.borrow_mut().prefs.panel_stats = crate::prefs::PanelStat::ALL.to_vec();
+            start(ui, shared, duo, 501, 3, CHECKOUT);
+        }
         "typing" => {
             start(ui, shared, duo, 501, 3, CHECKOUT);
             keys(ui, shared, &["5", "6"]);
