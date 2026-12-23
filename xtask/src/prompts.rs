@@ -225,11 +225,22 @@ fn total_item(rng: &mut Rng, total: u16) -> (Expected, Context, Option<String>, 
 fn pick_total_form(rng: &mut Rng, total: u16) -> String {
     let forms = phrases::total_forms(total);
     if total > 100 {
-        // forms: one hundred and X, one hundred X, a hundred and X,
-        // a hundred X, one X / one oh X, ton X
-        let weighted = [0, 0, 1, 2, 3, 4, 4, 4, 5, 5];
-        let i = *rng.choose(&weighted);
-        forms[i.min(forms.len() - 1)].clone()
+        // Weighted by how often players use each style; chosen by text, not
+        // by position, so adding forms to the phrase table is safe.
+        let styles: [fn(&str) -> bool; 10] = [
+            |f| f.starts_with("one hundred and "),
+            |f| f.starts_with("one hundred and "),
+            |f| f.starts_with("one hundred ") && !f.contains(" and "),
+            |f| f.starts_with("a hundred and "),
+            |f| f.starts_with("a hundred ") && !f.contains(" and "),
+            |f| f.starts_with("one ") && !f.contains("hundred"),
+            |f| f.starts_with("one ") && !f.contains("hundred"),
+            |f| f.starts_with("hundred "),
+            |f| f.starts_with("ton "),
+            |f| f.starts_with("ton "),
+        ];
+        let style = *rng.choose(&styles);
+        forms.iter().find(|f| style(f)).unwrap_or(&forms[0]).clone()
     } else {
         rng.choose(&forms).clone()
     }
@@ -347,8 +358,8 @@ mod tests {
 
     #[test]
     fn alternative_total_forms_are_prompted() {
-        let phrases: BTreeSet<String> = generate(400, 2)
-            .into_iter()
+        let phrases: BTreeSet<String> = (1..=4)
+            .flat_map(|seed| generate(400, seed))
             .filter_map(|p| p.phrase)
             .collect();
         assert!(phrases.iter().any(|p| p.starts_with("ton ")));

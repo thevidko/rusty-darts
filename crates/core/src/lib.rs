@@ -3,4 +3,5 @@
 //! This crate performs no I/O, has no UI and reads no clock. Randomness and
 //! time are always passed in from outside so behaviour is repeatable.
 
+pub mod dart;
 pub mod totals;
