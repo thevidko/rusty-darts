@@ -528,6 +528,96 @@ fn unfinished_match_is_the_newest_open_one() {
 }
 
 #[test]
+fn unfinished_matches_most_recently_played_first() {
+    let store = Store::open_in_memory().unwrap();
+    assert!(store.unfinished_matches().unwrap().is_empty());
+    let two = [
+        (1, "Jiří", PlayerKind::Human),
+        (2, "Žofie", PlayerKind::Human),
+    ];
+    // Started first but played last.
+    let mut a = Script::new(1, 10_000, 501, &two);
+    a.visit(60, 3);
+    a.visit(100, 3);
+    a.visit(45, 3);
+    a.append_all(&store);
+    // Started later, one visit.
+    let mut b = Script::new(2, 11_000, 301, &two);
+    b.visit(81, 3);
+    b.append_all(&store);
+    // Closed matches are not listed.
+    let mut c = Script::new(3, 20_000, 501, &two);
+    c.push(EventKind::MatchEnded(MatchEnd::Abandoned));
+    c.append_all(&store);
+    let mut d = Script::won(4, 30_000);
+    d.push(EventKind::MatchEnded(MatchEnd::Completed));
+    d.append_all(&store);
+    // Won, summary never left: still open.
+    Script::won(5, 0).append_all(&store);
+
+    let rows = store.unfinished_matches().unwrap();
+    let ids: Vec<_> = rows.iter().map(|r| r.id).collect();
+    assert_eq!(ids, [MatchId(1), MatchId(2), MatchId(5)]);
+    assert_eq!(
+        rows[1],
+        OpenMatch {
+            id: MatchId(2),
+            started: Timestamp(11_000),
+            last_played: Timestamp(12_000),
+            players: vec!["Jiří".into(), "Žofie".into()],
+            start_score: 301,
+        }
+    );
+    assert_eq!(rows[0].last_played, Timestamp(13_000));
+    assert_eq!(rows[2].last_played, Timestamp(5_000));
+    // The single-match query still picks the newest started open match.
+    assert_eq!(store.unfinished_match().unwrap(), Some(MatchId(2)));
+}
+
+#[test]
+fn two_unfinished_matches_survive_a_crash() {
+    let tmp = TempDb::new("crash-two");
+    let two = [
+        (1, "Jiří", PlayerKind::Human),
+        (2, "Šimon", PlayerKind::Human),
+    ];
+    let mut a = Script::new(10, 1_000, 501, &two);
+    a.visit(100, 3);
+    a.visit(140, 3);
+    let mut b = Script::new(11, 9_000, 301, &two);
+    b.visit(60, 3);
+    {
+        let store = Store::open(&tmp.path()).unwrap();
+        a.append_all(&store);
+        b.append_all(&store);
+        std::mem::forget(store);
+    }
+    let store = Store::open(&tmp.path()).unwrap();
+    let rows = store.unfinished_matches().unwrap();
+    assert_eq!(
+        rows.iter().map(|r| r.id).collect::<Vec<_>>(),
+        [MatchId(11), MatchId(10)]
+    );
+    for (id, script) in [(MatchId(10), &a), (MatchId(11), &b)] {
+        let state = MatchState::replay(&store.match_events(id).unwrap()).unwrap();
+        assert_eq!(state, script.state);
+    }
+    // Discarding one ends it as abandoned; its events stay.
+    let end = b.next(EventKind::MatchEnded(MatchEnd::Abandoned));
+    store.append_event(&end).unwrap();
+    assert_eq!(
+        store
+            .unfinished_matches()
+            .unwrap()
+            .iter()
+            .map(|r| r.id)
+            .collect::<Vec<_>>(),
+        [MatchId(10)]
+    );
+    assert_eq!(store.match_events(MatchId(11)).unwrap().len(), 3);
+}
+
+#[test]
 fn recent_matches_newest_first_with_winner() {
     let store = Store::open_in_memory().unwrap();
     assert!(store.recent_matches(10).unwrap().is_empty());

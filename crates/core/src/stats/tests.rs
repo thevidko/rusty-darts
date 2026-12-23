@@ -232,6 +232,49 @@ fn two_player_match() -> Script {
     s
 }
 
+/// Ended early: leg 1 as in `two_player_match`, then leg 2 (P1 starts)
+/// P1 180 (321), P0 45 (456), and the match is abandoned mid-leg.
+fn abandoned_match() -> Script {
+    let mut s = Script::new(501, &[HUMAN, HUMAN], 2);
+    for p in [140, 100, 180, 100, 60, 99] {
+        s.score(p);
+    }
+    s.checkout(121, 3, Some(1));
+    s.score(180);
+    s.score(45);
+    s.push(EventKind::MatchEnded(crate::event::MatchEnd::Abandoned));
+    s
+}
+
+#[test]
+fn an_abandoned_match_counts_every_visit_and_has_no_winner() {
+    let state = abandoned_match().state();
+    assert_eq!(state.closed(), Some(crate::event::MatchEnd::Abandoned));
+    assert_eq!(state.winner(), None);
+    // P0: leg 1 501 in 12 darts, unfinished leg 45 in 3: 546 / 15 × 3 =
+    // 109.2. Legs 1–0 (the unfinished leg is neither won nor lost). No
+    // match result.
+    let p0 = PlayerTotals::from_match(&state, 0);
+    assert_eq!((p0.points, p0.darts), (546, 15));
+    assert_close(p0.three_dart_average(), 109.2);
+    assert_eq!(p0.legs, Record { won: 1, lost: 0 });
+    assert_eq!(p0.matches, Record::default());
+    // P1: leg 1 100+100+99 = 299 in 9, unfinished leg 180 in 3: 479 / 12
+    // × 3 = 119.75. The 180 counts. Legs 0–1.
+    let p1 = PlayerTotals::from_match(&state, 1);
+    assert_eq!((p1.points, p1.darts), (479, 12));
+    assert_close(p1.three_dart_average(), 119.75);
+    assert_eq!(p1.scores_180, 1);
+    assert_eq!(p1.legs, Record { won: 0, lost: 1 });
+    assert_eq!(p1.matches, Record::default());
+    // The summary lists the unfinished leg without a winner.
+    let summary = MatchSummary::of(&state);
+    assert_eq!(summary.winner, None);
+    assert_eq!(summary.legs.len(), 2);
+    assert_eq!(summary.legs[1].winner, None);
+    assert_eq!(summary.legs[1].players[1].points, 180);
+}
+
 #[test]
 fn match_totals_for_the_loser() {
     // P0 points: leg 1 140+180+60+121 = 501 (12 darts), leg 2 45+45 = 90

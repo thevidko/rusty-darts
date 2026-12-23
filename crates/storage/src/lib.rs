@@ -159,6 +159,19 @@ pub struct MatchRow {
     pub start_score: u16,
 }
 
+/// A match without a `MatchEnded` event, for the home screen's list of
+/// matches to continue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenMatch {
+    pub id: MatchId,
+    pub started: Timestamp,
+    /// Timestamp of the newest event: when it was last played.
+    pub last_played: Timestamp,
+    /// Player names in throwing order.
+    pub players: Vec<String>,
+    pub start_score: u16,
+}
+
 /// Selects matches for statistics. All conditions must hold; `None` means
 /// "any".
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -600,6 +613,46 @@ impl Store {
             )
             .optional()?;
         Ok(id.map(|s| parse_id(&s)).transpose()?)
+    }
+
+    /// Every match without a `MatchEnded` event, the most recently played
+    /// first (ties: the later start first). Matches that were won but whose
+    /// summary was never left are included: continuing one shows its
+    /// summary.
+    pub fn unfinished_matches(&self) -> anyhow::Result<Vec<OpenMatch>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT m.id, m.started, m.start_score,
+                    (SELECT MAX(e.timestamp) FROM events e WHERE e.match_id = m.id)
+             FROM matches m WHERE m.ended IS NULL
+             ORDER BY 4 DESC, m.started DESC, m.rowid DESC",
+        )?;
+        let heads = stmt
+            .query_map([], |r| {
+                Ok((
+                    parse_id::<MatchId>(&r.get::<_, String>(0)?)?,
+                    Timestamp(r.get(1)?),
+                    r.get::<_, u16>(2)?,
+                    Timestamp(r.get(3)?),
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut names = self
+            .conn
+            .prepare("SELECT name FROM match_players WHERE match_id = ?1 ORDER BY position")?;
+        let mut out = Vec::with_capacity(heads.len());
+        for (id, started, start_score, last_played) in heads {
+            let players = names
+                .query_map([id.to_string()], |r| r.get(0))?
+                .collect::<Result<Vec<String>, _>>()?;
+            out.push(OpenMatch {
+                id,
+                started,
+                last_played,
+                players,
+                start_score,
+            });
+        }
+        Ok(out)
     }
 
     /// Recent matches, newest first.

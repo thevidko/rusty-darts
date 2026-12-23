@@ -531,6 +531,33 @@ fn match_end_rules() {
 }
 
 #[test]
+fn a_match_can_be_abandoned_mid_leg_but_not_after_a_win() {
+    // Two players, first to 2: P0 wins leg 1, then leg 2 is under way.
+    let mut s = Script::humans(301, 2, 2);
+    s.total(180);
+    s.total(60);
+    s.total(121);
+    s.total(100);
+    let st = s.state();
+    assert_eq!(st.legs().len(), 2);
+    assert_eq!(st.current_player(), Some(0));
+    s.push(EventKind::MatchEnded(MatchEnd::Abandoned));
+    let st = s.state();
+    assert_eq!(st.closed(), Some(MatchEnd::Abandoned));
+    assert_eq!(st.winner(), None);
+    assert_eq!(st.legs_won_in_set(), [1, 0]);
+    // Nothing more can be recorded, voided or ended.
+    let more = s.next_event(EventKind::MatchEnded(MatchEnd::Abandoned));
+    assert_eq!(st.check(&more), Err(RuleError::MatchClosed));
+    // Once someone has won, abandoning is refused: it is completed.
+    let mut won = Script::humans(301, 1, 1);
+    won.total(180);
+    won.total(121);
+    let quit = won.next_event(EventKind::MatchEnded(MatchEnd::Abandoned));
+    assert_eq!(won.state().check(&quit), Err(RuleError::MatchOver));
+}
+
+#[test]
 fn invalid_configs_are_refused() {
     let mut s = Script::humans(500, 1, 1);
     s.events.truncate(1);
