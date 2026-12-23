@@ -2,6 +2,7 @@
 
 mod app;
 mod demo;
+mod headless;
 mod input;
 mod layout;
 mod prefs;
@@ -44,6 +45,13 @@ fn main() -> anyhow::Result<()> {
         open_store()
     };
 
+    // Off-screen rendering for visual checks: the platform must be set
+    // before the window exists.
+    let headless = demo.as_ref().and_then(|_| headless::from_env());
+    if let Some(h) = &headless {
+        h.install()?;
+    }
+
     let ui = AppWindow::new()?;
     ui.set_version(env!("CARGO_PKG_VERSION").into());
     let shared = Rc::new(RefCell::new(app::App::new(store)));
@@ -65,6 +73,13 @@ fn main() -> anyhow::Result<()> {
     match demo {
         Some(screen) => {
             demo::run(&ui, &shared, &screen)?;
+            if std::env::var_os("RUSTY_DARTS_KEYS").is_some() {
+                // Scripted keys show real timing: banners come and go.
+                shared.borrow_mut().freeze = false;
+            }
+            if let Some(h) = headless {
+                return h.run(&ui, &shared);
+            }
             demo::schedule_snapshot(&ui);
         }
         None => {
