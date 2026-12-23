@@ -52,6 +52,9 @@ export component Button inherits Rectangle {
     }
 
     fs := FocusScope {
+        // The TouchArea below focuses on click; a FocusScope that also
+        // takes clicks would swallow the first one.
+        focus-on-click: false;
         enabled: root.enabled;
         key-pressed(event) => {
             if (event.text == Key.Return || event.text == " ") && root.enabled {
@@ -163,6 +166,9 @@ export component Toggle inherits Rectangle {
         clicked => { fs.focus(); root.toggled(!root.checked); }
     }
     fs := FocusScope {
+        // The TouchArea below focuses on click; a FocusScope that also
+        // takes clicks would swallow the first one.
+        focus-on-click: false;
         key-pressed(event) => {
             if event.text == Key.Return || event.text == " " {
                 root.toggled(!root.checked);

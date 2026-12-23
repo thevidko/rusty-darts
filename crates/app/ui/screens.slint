@@ -183,6 +183,9 @@ export component NewMatchScreen inherits Page {
                 clicked => { fs.focus(); root.toggle-player(p.id); }
             }
             fs := FocusScope {
+                // The TouchArea below focuses on click; a FocusScope that also
+                // takes clicks would swallow the first one.
+                focus-on-click: false;
                 key-pressed(event) => {
                     if event.text == Key.Return || event.text == " " {
                         root.toggle-player(p.id);
