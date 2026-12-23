@@ -1,0 +1,132 @@
+// Data passed from Rust to the UI.
+
+export struct PanelData {
+    index: int,
+    name: string,
+    remaining: int,
+    // Rust level, 0 (bare steel) to 1 (fully rusted).
+    level: float,
+    active: bool,
+    // 0 for the active (or focused) player, then the throwing order.
+    slot: int,
+    route: [string],
+    // "leaves 32" after a single target; -1 when not shown.
+    leaves: int,
+    average: string,
+    leg-average: string,
+    has-last: bool,
+    last: int,
+    last-bust: bool,
+    legs: int,
+    sets: int,
+    darts: int,
+    edge-fill: string,
+    edge-line: string,
+}
+
+export struct LayoutData {
+    // 0 single, 1 duo, 2 column, 3 stacked
+    arrangement: int,
+    active-share: float,
+    strip-height: length,
+    active-score: length,
+    other-score: length,
+    route: length,
+    name: length,
+    small: length,
+    show-averages: bool,
+    show-last: bool,
+    show-legs: bool,
+}
+
+export enum StripKind {
+    idle,
+    typing,
+    recorded,
+    recorded-bust,
+    too-high,
+    impossible,
+    no-checkout,
+    voice-later,
+    undone,
+    nothing-to-undo,
+    save-failed,
+    match-won,
+}
+
+export struct StripData {
+    kind: StripKind,
+    value: int,
+    digits: string,
+}
+
+export enum QuestionKind { none, checkout-dart, darts-at-double }
+
+export struct QuestionData {
+    kind: QuestionKind,
+    first: int,
+    last: int,
+}
+
+export enum BannerKind { none, bust, ton-eighty, leg, set, match }
+
+export struct BannerData {
+    kind: BannerKind,
+    player: int,
+    name: string,
+}
+
+export struct StatRow {
+    name: string,
+    average: string,
+    leg-average: string,
+    first9: string,
+    checkout: string,
+    highest: string,
+    s180: int,
+    legs: int,
+    sets: int,
+    darts: int,
+}
+
+export struct RecentRow {
+    id: string,
+    title: string,
+    detail: string,
+    date: string,
+}
+
+export struct PickPlayer {
+    id: string,
+    name: string,
+    // 0 when not picked, else the throwing position (1-based).
+    order: int,
+}
+
+export struct PlayerRow {
+    id: string,
+    name: string,
+    archived: bool,
+}
+
+export struct SummaryPlayerData {
+    name: string,
+    won: bool,
+    legs: int,
+    sets: int,
+    average: string,
+    first9: string,
+    checkout: string,
+    highest: string,
+    s180: int,
+}
+
+export struct SummaryLegData {
+    number: int,
+    winner: string,
+    darts: int,
+    checkout: int,
+    averages: string,
+}
+
+export enum Screen { home, new-match, game, summary, players, settings, statistics }

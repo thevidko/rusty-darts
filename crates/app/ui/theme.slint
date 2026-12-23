@@ -1,0 +1,62 @@
+// Design tokens (DESIGN.md "Color", "Type", "Layout and shape", "Motion").
+// No raw colour values, type sizes or spacing anywhere else in the UI.
+
+import "../fonts/SofiaSans-Regular.ttf";
+import "../fonts/SofiaSans-SemiBold.ttf";
+import "../fonts/SofiaSansExtraCondensed-ExtraBold.ttf";
+
+export global Theme {
+    // Set from Rust: true for the dark palette.
+    in-out property <bool> dark: true;
+    // Reduced motion: every change is instant; the words remain.
+    in-out property <bool> reduced-motion: false;
+
+    // Colour
+    out property <color> steel: dark ? #1B2E35 : #DCE3E2;
+    out property <color> plate: dark ? #25404A : #C9D3D2;
+    out property <color> text: dark ? #EFE6D8 : #14252A;
+    out property <color> text-muted: dark ? #A9BABC : #43575C;
+    out property <color> rust: dark ? #9C3D1A : #DF915C;
+    out property <color> rust-edge: dark ? #E8834A : #A8431D;
+    out property <color> verdigris: dark ? #6CC2AC : #1C6354;
+    out property <color> alarm: dark ? #FFB3A7 : #96201B;
+    // Scrim behind dialogs: the background, partly see-through.
+    out property <color> scrim: steel.with-alpha(0.94);
+    // Later darts of a checkout route.
+    out property <float> later-dart-opacity: 0.7;
+
+    // Type
+    out property <string> body-family: "Sofia Sans";
+    out property <string> score-family: "Sofia Sans Extra Condensed";
+    out property <int> regular: 400;
+    out property <int> semibold: 600;
+    out property <int> extrabold: 800;
+    // Fixed sizes for screens other than the game screen.
+    out property <length> size-small: 14px;
+    out property <length> size-body: 16px;
+    out property <length> size-large: 20px;
+    out property <length> size-title: 28px;
+    out property <length> size-display: 44px;
+
+    // Spacing steps
+    out property <length> s4: 4px;
+    out property <length> s8: 8px;
+    out property <length> s12: 12px;
+    out property <length> s20: 20px;
+    out property <length> s32: 32px;
+    out property <length> s52: 52px;
+
+    // Shape
+    out property <length> radius: 4px;
+    out property <length> focus-width: 2px;
+    out property <length> focus-gap: 2px;
+    out property <length> control-height: 44px;
+    out property <length> content-width: 720px;
+
+    // Motion
+    out property <duration> rise: reduced-motion ? 0ms : 400ms;
+    out property <duration> swap: reduced-motion ? 0ms : 200ms;
+    out property <duration> swap-delay: reduced-motion ? 0ms : 400ms;
+    out property <duration> fall: reduced-motion ? 0ms : 250ms;
+    out property <duration> fade: reduced-motion ? 0ms : 150ms;
+}

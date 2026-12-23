@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Steel square -->
+  <rect width="256" height="256" fill="#1B2E35"/>
+  <!-- Rust rising across the lower part, with an eaten edge -->
+  <path fill="#9C3D1A" d="M0 256 L0 150 L22 146 L26 160 L30 145 L64 140 L66 128 L98 124 L104 150 L110 122 L146 118 L150 106 L182 102 L186 116 L190 100 L226 96 L230 84 L256 80 L256 256 Z"/>
+  <path fill="none" stroke="#E8834A" stroke-width="6" stroke-linejoin="round" d="M0 150 L22 146 L26 160 L30 145 L64 140 L66 128 L98 124 L104 150 L110 122 L146 118 L150 106 L182 102 L186 116 L190 100 L226 96 L230 84 L256 80"/>
+  <!-- One dart crossing it: flight top right, point lower left -->
+  <g transform="rotate(-45 128 128)">
+    <rect x="34" y="120" width="34" height="16" fill="#EFE6D8"/>
+    <polygon points="34,120 8,128 34,136" fill="#EFE6D8"/>
+    <rect x="68" y="113" width="74" height="30" rx="4" fill="#EFE6D8"/>
+    <rect x="142" y="122" width="44" height="12" fill="#EFE6D8"/>
+    <polygon points="186,128 236,92 248,92 222,128 248,164 236,164" fill="#EFE6D8"/>
+  </g>
+</svg>

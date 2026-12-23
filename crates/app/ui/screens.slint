@@ -1,0 +1,708 @@
+// Menu screens: designed for someone sitting at the keyboard.
+
+import { AboutSlint } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+import {
+    Button, ButtonKind, TextField, Toggle, Segmented, Stepper, Heading,
+    SectionTitle, Body, Muted, ScreenHeader, FocusRing
+} from "widgets.slint";
+import {
+    RecentRow, PickPlayer, PlayerRow, SummaryPlayerData, SummaryLegData
+} from "types.slint";
+
+// A centred content column that scrolls when the window is short.
+component Page inherits Rectangle {
+    in property <length> column-width: Theme.content-width;
+    callback escape();
+    // Other keys for the page; return true when handled.
+    callback other-key(string) -> bool;
+    background: Theme.steel;
+    FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.escape();
+                return accept;
+            }
+            if root.other-key(event.text) { return accept; }
+            reject
+        }
+        Flickable {
+            content-height: Math.max(self.height, column.preferred-height);
+            content-width: self.width;
+            column := VerticalLayout {
+                x: Math.max(0, (parent.width - self.width) / 2);
+                width: Math.min(parent.width, root.column-width + 2 * Theme.s32);
+                padding: Theme.s32;
+                spacing: Theme.s20;
+                alignment: start;
+                @children
+            }
+        }
+    }
+}
+
+export component HomeScreen inherits Page {
+    in property <bool> can-continue;
+    in property <string> continue-detail;
+    in property <bool> can-play-again;
+    in property <string> play-again-detail;
+    in property <[RecentRow]> recent;
+    callback continue-match();
+    callback play-again();
+    callback new-match();
+    callback open-players();
+    callback open-statistics();
+    callback open-settings();
+    public function focus-primary() { primary.grab-focus(); }
+
+    // At start-up the window may not accept focus yet when the screen is
+    // created; focus the main action once more right after.
+    Timer {
+        interval: 50ms;
+        running: true;
+        triggered => {
+            root.focus-primary();
+            self.running = false;
+        }
+    }
+
+    Text {
+        text: Strings.app-title;
+        font-family: Theme.score-family;
+        font-weight: Theme.extrabold;
+        font-size: Theme.size-display;
+        color: Theme.text;
+    }
+    VerticalLayout {
+        spacing: Theme.s8;
+        primary := Button {
+            kind: ButtonKind.primary;
+            font-size: Theme.size-large;
+            min-height: 64px;
+            text: root.can-continue ? Strings.continue-match
+                : root.can-play-again ? Strings.play-again : Strings.new-match;
+            clicked => {
+                if root.can-continue { root.continue-match(); }
+                else if root.can-play-again { root.play-again(); }
+                else { root.new-match(); }
+            }
+        }
+        if root.can-continue || root.can-play-again: Muted {
+            text: root.can-continue ? root.continue-detail : root.play-again-detail;
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.s8;
+        alignment: start;
+        if root.can-continue && root.can-play-again: Button {
+            text: Strings.play-again;
+            clicked => { root.play-again(); }
+        }
+        if root.can-continue || root.can-play-again: Button {
+            text: Strings.new-match;
+            clicked => { root.new-match(); }
+        }
+        Button { text: Strings.players; clicked => { root.open-players(); } }
+        Button { text: Strings.statistics; clicked => { root.open-statistics(); } }
+        Button { text: Strings.settings; clicked => { root.open-settings(); } }
+    }
+    SectionTitle { text: Strings.recent-matches; }
+    if root.recent.length == 0: Body { text: Strings.no-matches; }
+    for m in root.recent: HorizontalLayout {
+        spacing: Theme.s12;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Text {
+                text: m.title;
+                font-size: Theme.size-body;
+                font-weight: Theme.semibold;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Muted { text: m.detail; wrap: no-wrap; overflow: elide; }
+        }
+        Text {
+            text: m.date;
+            font-size: Theme.size-small;
+            color: Theme.text-muted;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+    }
+}
+
+export component NewMatchScreen inherits Page {
+    in property <[PickPlayer]> players;
+    in property <int> picked-count;
+    in property <int> start-index;   // 0 = 301, 1 = 501, 2 = 701
+    in property <int> legs;
+    in property <int> sets;          // 0 = off
+    in property <int> first-player;  // index into the picked players
+    in property <[string]> picked-names;
+    in property <bool> double-prompts;
+    in property <bool> more-open;
+    in property <string> message;
+    callback back();
+    callback toggle-player(string);
+    callback add-player(string) -> bool;
+    callback name-edited(string);
+    callback set-start(int);
+    callback set-legs(int);
+    callback set-sets(int);
+    callback set-first(int);
+    callback set-double-prompts(bool);
+    callback toggle-more();
+    callback start-match();
+    public function focus-primary() { start-button.grab-focus(); }
+    escape => { root.back(); }
+
+    ScreenHeader {
+        title: Strings.new-match-title;
+        back-text: Strings.back;
+        back => { root.back(); }
+    }
+
+    SectionTitle { text: Strings.players-section; }
+    Muted { text: Strings.players-hint; }
+    VerticalLayout {
+        spacing: Theme.s4;
+        if root.players.length == 0: Body { text: Strings.no-players; }
+        for p in root.players: Rectangle {
+            min-height: Theme.control-height;
+            border-radius: Theme.radius;
+            background: p.order > 0 ? Theme.plate : transparent;
+            accessible-role: checkbox;
+            accessible-checked: p.order > 0;
+            accessible-label: p.name;
+            accessible-action-default => { root.toggle-player(p.id); }
+            FocusRing { shown: fs.has-focus; target-w: parent.width; target-h: parent.height; }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { fs.focus(); root.toggle-player(p.id); }
+            }
+            fs := FocusScope {
+                key-pressed(event) => {
+                    if event.text == Key.Return || event.text == " " {
+                        root.toggle-player(p.id);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            HorizontalLayout {
+                padding-left: Theme.s12;
+                padding-right: Theme.s12;
+                spacing: Theme.s12;
+                Rectangle {
+                    width: 28px;
+                    height: 28px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: Theme.radius;
+                    border-width: 2px;
+                    border-color: Theme.text;
+                    background: p.order > 0 ? Theme.text : transparent;
+                    Text {
+                        text: p.order > 0 ? p.order : "";
+                        font-size: Theme.size-body;
+                        font-weight: Theme.semibold;
+                        color: Theme.steel;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    text: p.name;
+                    font-size: Theme.size-body;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.s8;
+        name := TextField {
+            placeholder: Strings.name-placeholder;
+            accepted(t) => { if root.add-player(t) { self.clear(); } }
+            edited(t) => { root.name-edited(t); }
+        }
+        Button {
+            text: Strings.add-player;
+            clicked => { if root.add-player(name.text) { name.clear(); } }
+        }
+    }
+
+    SectionTitle { text: Strings.game-section; }
+    Segmented {
+        options: ["301", "501", "701"];
+        current: root.start-index;
+        chosen(i) => { root.set-start(i); }
+    }
+    HorizontalLayout {
+        spacing: Theme.s20;
+        Body {
+            text: root.sets > 0 ? Strings.legs-to-win-set : Strings.legs-to-win;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Stepper {
+            value: root.legs;
+            minimum: 1;
+            maximum: 21;
+            changed-to(v) => { root.set-legs(v); }
+        }
+    }
+    if root.message != "": Text {
+        text: root.message;
+        font-size: Theme.size-body;
+        color: Theme.alarm;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: start;
+        start-button := Button {
+            text: Strings.start-match;
+            kind: ButtonKind.primary;
+            font-size: Theme.size-large;
+            min-height: 56px;
+            enabled: root.picked-count > 0;
+            clicked => { root.start-match(); }
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        Button {
+            text: root.more-open ? Strings.fewer-options : Strings.more-options;
+            kind: ButtonKind.quiet;
+            clicked => { root.toggle-more(); }
+        }
+    }
+    if root.more-open: VerticalLayout {
+        spacing: Theme.s20;
+        HorizontalLayout {
+            spacing: Theme.s20;
+            Body {
+                text: Strings.sets-to-win;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: Strings.sets-off;
+                selected: root.sets == 0;
+                clicked => { root.set-sets(root.sets == 0 ? 2 : 0); }
+            }
+            Stepper {
+                value: root.sets;
+                minimum: 1;
+                maximum: 13;
+                changed-to(v) => { root.set-sets(v); }
+            }
+        }
+        if root.picked-names.length > 1: VerticalLayout {
+            spacing: Theme.s8;
+            Body { text: Strings.first-player; }
+            Segmented {
+                options: root.picked-names;
+                current: root.first-player;
+                chosen(i) => { root.set-first(i); }
+            }
+        }
+        Toggle {
+            label: Strings.double-prompts;
+            hint: Strings.double-prompts-hint;
+            checked: root.double-prompts;
+            on-text: Strings.on;
+            off-text: Strings.off;
+            toggled(v) => { root.set-double-prompts(v); }
+        }
+    }
+}
+
+export component SummaryScreen inherits Page {
+    in property <string> winner;
+    in property <string> result;
+    in property <[SummaryPlayerData]> players;
+    in property <[SummaryLegData]> legs;
+    in property <bool> uses-sets;
+    in property <bool> can-undo;
+    callback play-again();
+    callback done();
+    callback undo();
+    public function focus-primary() { again.grab-focus(); }
+    column-width: 960px;
+    escape => { root.done(); }
+    property <length> label-w: 170px;
+
+    other-key(k) => {
+        if (k == "u" || k == "U") && root.can-undo {
+            root.undo();
+            return true;
+        }
+        false
+    }
+    Text {
+        text: root.winner != "" ? Strings.wins(root.winner) : Strings.no-winner;
+        font-family: Theme.score-family;
+        font-weight: Theme.extrabold;
+        font-size: Theme.size-display;
+        color: Theme.text;
+        overflow: elide;
+    }
+    Body { text: root.result; }
+
+    // Player comparison: players as columns, numbers right-aligned.
+    VerticalLayout {
+        spacing: Theme.s8;
+        HorizontalLayout {
+            spacing: Theme.s12;
+            Rectangle { width: root.label-w; }
+            for p in root.players: Text {
+                text: p.name;
+                font-size: Theme.size-body;
+                font-weight: Theme.semibold;
+                color: Theme.text;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+        }
+        for row in [
+            { label: root.uses-sets ? Strings.stat-sets : Strings.stat-legs, k: 0 },
+            { label: Strings.stat-average, k: 1 },
+            { label: Strings.stat-first9, k: 2 },
+            { label: Strings.stat-checkout, k: 3 },
+            { label: Strings.stat-highest-checkout, k: 4 },
+            { label: Strings.stat-180s, k: 5 },
+        ]: HorizontalLayout {
+            spacing: Theme.s12;
+            Text {
+                width: root.label-w;
+                text: row.label;
+                font-size: Theme.size-body;
+                color: Theme.text-muted;
+            }
+            for p in root.players: Text {
+                text: row.k == 0 ? "" + (root.uses-sets ? p.sets : p.legs)
+                    : row.k == 1 ? p.average
+                    : row.k == 2 ? p.first9
+                    : row.k == 3 ? p.checkout
+                    : row.k == 4 ? p.highest
+                    : "" + p.s180;
+                font-size: Theme.size-body;
+                font-weight: p.won ? Theme.semibold : Theme.regular;
+                color: Theme.text;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+        }
+    }
+
+    SectionTitle { text: Strings.leg-by-leg; }
+    for l in root.legs: HorizontalLayout {
+        spacing: Theme.s12;
+        Text {
+            width: 80px;
+            text: Strings.leg-n(l.number);
+            font-size: Theme.size-body;
+            color: Theme.text-muted;
+        }
+        Text {
+            text: l.winner;
+            font-size: Theme.size-body;
+            font-weight: Theme.semibold;
+            color: Theme.text;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: Strings.darts-n(l.darts);
+            font-size: Theme.size-body;
+            color: Theme.text;
+            horizontal-alignment: right;
+            width: 90px;
+        }
+        Text {
+            text: l.checkout > 0 ? Strings.checkout-n(l.checkout) : "";
+            font-size: Theme.size-body;
+            color: Theme.text;
+            horizontal-alignment: right;
+            width: 130px;
+        }
+        Text {
+            text: l.averages;
+            font-size: Theme.size-small;
+            color: Theme.text-muted;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            width: 200px;
+            overflow: elide;
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.s8;
+        alignment: start;
+        again := Button {
+            text: Strings.play-again;
+            kind: ButtonKind.primary;
+            font-size: Theme.size-large;
+            min-height: 56px;
+            clicked => { root.play-again(); }
+        }
+        Button {
+            text: Strings.done;
+            min-height: 56px;
+            clicked => { root.done(); }
+        }
+        if root.can-undo: Button {
+            text: Strings.undo-last-visit;
+            kind: ButtonKind.quiet;
+            min-height: 56px;
+            clicked => { root.undo(); }
+        }
+    }
+}
+
+export component PlayersScreen inherits Page {
+    in property <[PlayerRow]> players;
+    in property <bool> show-archived;
+    in property <string> editing-id;
+    in property <string> message;
+    callback back();
+    callback add-player(string) -> bool;
+    callback name-edited(string);
+    callback start-rename(string);
+    callback rename(string, string) -> bool;
+    callback cancel-rename();
+    callback set-archived(string, bool);
+    callback set-show-archived(bool);
+    property <string> edit-text;
+    public function focus-primary() { name.grab-focus(); }
+    escape => { root.back(); }
+
+    ScreenHeader {
+        title: Strings.players-title;
+        back-text: Strings.back;
+        back => { root.back(); }
+    }
+    HorizontalLayout {
+        spacing: Theme.s8;
+        name := TextField {
+            placeholder: Strings.name-placeholder;
+            accepted(t) => { if root.add-player(t) { self.clear(); } }
+            edited(t) => { root.name-edited(t); }
+        }
+        Button {
+            text: Strings.add-player;
+            kind: ButtonKind.primary;
+            clicked => { if root.add-player(name.text) { name.clear(); } }
+        }
+    }
+    if root.message != "": Text {
+        text: root.message;
+        font-size: Theme.size-body;
+        color: Theme.alarm;
+        wrap: word-wrap;
+    }
+    if root.players.length == 0: Body { text: Strings.no-players; }
+    for p in root.players: HorizontalLayout {
+        spacing: Theme.s8;
+        min-height: Theme.control-height;
+        if root.editing-id != p.id: Text {
+            text: p.name;
+            font-size: Theme.size-body;
+            color: p.archived ? Theme.text-muted : Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if root.editing-id != p.id && p.archived: Muted {
+            text: Strings.archived;
+            vertical-alignment: center;
+            wrap: no-wrap;
+            horizontal-stretch: 0;
+        }
+        if root.editing-id == p.id: TextField {
+            text: p.name;
+            init => { root.edit-text = p.name; self.grab-focus(); }
+            accepted(t) => { root.rename(p.id, t); }
+            edited(t) => { root.edit-text = t; root.name-edited(t); }
+            escape => { root.cancel-rename(); }
+        }
+        if root.editing-id == p.id: Button {
+            text: Strings.save-name;
+            kind: ButtonKind.primary;
+            clicked => { root.rename(p.id, root.edit-text); }
+        }
+        if root.editing-id == p.id: Button {
+            text: Strings.cancel;
+            kind: ButtonKind.quiet;
+            clicked => { root.cancel-rename(); }
+        }
+        if root.editing-id != p.id: Button {
+            text: Strings.rename;
+            kind: ButtonKind.quiet;
+            clicked => { root.start-rename(p.id); }
+        }
+        if root.editing-id != p.id: Button {
+            text: p.archived ? Strings.restore : Strings.archive;
+            kind: ButtonKind.quiet;
+            clicked => { root.set-archived(p.id, !p.archived); }
+        }
+    }
+    Toggle {
+        label: Strings.show-archived;
+        hint: Strings.archive-hint;
+        checked: root.show-archived;
+        on-text: Strings.on;
+        off-text: Strings.off;
+        toggled(v) => { root.set-show-archived(v); }
+    }
+}
+
+component ThemeChoice inherits HorizontalLayout {
+    in property <int> current;
+    callback chosen(int);
+    public function focus-first() { first.grab-focus(); }
+    spacing: Theme.s4;
+    first := Button {
+        text: Strings.theme-system;
+        selected: root.current == 0;
+        clicked => { root.chosen(0); }
+    }
+    Button {
+        text: Strings.theme-dark;
+        selected: root.current == 1;
+        clicked => { root.chosen(1); }
+    }
+    Button {
+        text: Strings.theme-light;
+        selected: root.current == 2;
+        clicked => { root.chosen(2); }
+    }
+}
+
+export component SettingsScreen inherits Page {
+    in property <int> theme-mode;
+    in property <bool> reduced-motion;
+    in property <bool> double-prompts;
+    callback back();
+    callback set-theme(int);
+    callback set-reduced-motion(bool);
+    callback set-double-prompts(bool);
+    callback open-about();
+    public function focus-primary() { theme.focus-first(); }
+    escape => { root.back(); }
+
+    ScreenHeader {
+        title: Strings.settings-title;
+        back-text: Strings.back;
+        back => { root.back(); }
+    }
+    SectionTitle { text: Strings.voice; }
+    Body { text: Strings.voice-coming; }
+    SectionTitle { text: Strings.caller; }
+    Body { text: Strings.caller-coming; }
+    SectionTitle { text: Strings.game; }
+    Toggle {
+        label: Strings.double-prompts;
+        hint: Strings.double-prompts-hint;
+        checked: root.double-prompts;
+        on-text: Strings.on;
+        off-text: Strings.off;
+        toggled(v) => { root.set-double-prompts(v); }
+    }
+    SectionTitle { text: Strings.appearance; }
+    HorizontalLayout {
+        spacing: Theme.s20;
+        Body { text: Strings.theme; vertical-alignment: center; horizontal-stretch: 1; }
+        theme := ThemeChoice {
+            current: root.theme-mode;
+            chosen(i) => { root.set-theme(i); }
+        }
+    }
+    Toggle {
+        label: Strings.reduced-motion;
+        hint: Strings.reduced-motion-hint;
+        checked: root.reduced-motion;
+        on-text: Strings.on;
+        off-text: Strings.off;
+        toggled(v) => { root.set-reduced-motion(v); }
+    }
+    HorizontalLayout {
+        alignment: start;
+        Button {
+            text: Strings.about;
+            kind: ButtonKind.quiet;
+            clicked => { root.open-about(); }
+        }
+    }
+}
+
+export component StatisticsScreen inherits Page {
+    in property <bool> has-matches;
+    callback back();
+    callback new-match();
+    public function focus-primary() { action.grab-focus(); }
+    escape => { root.back(); }
+    ScreenHeader {
+        title: Strings.stats-title;
+        back-text: Strings.back;
+        back => { root.back(); }
+    }
+    Body { text: root.has-matches ? Strings.stats-coming : Strings.no-matches; }
+    HorizontalLayout {
+        alignment: start;
+        action := Button {
+            text: Strings.new-match;
+            kind: ButtonKind.primary;
+            clicked => { root.new-match(); }
+        }
+    }
+}
+
+export component AboutDialog inherits Rectangle {
+    in property <string> version;
+    callback close();
+    public function focus-primary() { close-button.grab-focus(); }
+    background: Theme.scrim;
+    TouchArea { clicked => { root.close(); } }
+    FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            reject
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: Math.min(parent.width - 2 * Theme.s20, 560px);
+            height: Math.min(parent.height - 2 * Theme.s20, box.preferred-height);
+            background: Theme.plate;
+            TouchArea { }
+            box := VerticalLayout {
+                padding: Theme.s32;
+                spacing: Theme.s12;
+                Heading { text: Strings.about-title; }
+                Muted { text: Strings.version(root.version); }
+                Body { text: Strings.about-body; }
+                Muted { text: Strings.about-fonts; }
+                AboutSlint { min-height: 160px; }
+                HorizontalLayout {
+                    alignment: start;
+                    close-button := Button {
+                        text: Strings.close;
+                        kind: ButtonKind.primary;
+                        clicked => { root.close(); }
+                    }
+                }
+            }
+        }
+    }
+}

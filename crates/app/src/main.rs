@@ -1,0 +1,80 @@
+//! Rusty Darts: the desktop app.
+
+mod app;
+mod demo;
+mod input;
+mod layout;
+mod prefs;
+mod rust_edge;
+mod session;
+mod view;
+mod visit_flow;
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use darts_storage::Store;
+use slint::ComponentHandle;
+
+slint::include_modules!();
+
+fn open_store() -> Store {
+    let path = std::env::var_os("RUSTY_DARTS_DB")
+        .map(PathBuf::from)
+        .unwrap_or_else(darts_storage::default_path);
+    match Store::open(&path) {
+        Ok(s) => s,
+        Err(e) => {
+            // Keep the app usable; nothing is saved this session.
+            eprintln!(
+                "rusty-darts: could not open {}: {e:#}. Matches will not be saved this session.",
+                path.display()
+            );
+            Store::open_in_memory().expect("in-memory database")
+        }
+    }
+}
+
+fn main() -> anyhow::Result<()> {
+    let demo = std::env::var("RUSTY_DARTS_SCREEN").ok();
+    let store = if demo.is_some() {
+        Store::open_in_memory()?
+    } else {
+        open_store()
+    };
+
+    let ui = AppWindow::new()?;
+    ui.set_version(env!("CARGO_PKG_VERSION").into());
+    let shared = Rc::new(RefCell::new(app::App::new(store)));
+    {
+        let mut a = shared.borrow_mut();
+        a.system_dark = ui.get_system_dark();
+        if demo.is_some() {
+            match std::env::var("RUSTY_DARTS_THEME").as_deref() {
+                Ok("light") => a.prefs.theme = prefs::ThemeMode::Light,
+                Ok("dark") => a.prefs.theme = prefs::ThemeMode::Dark,
+                _ => {}
+            }
+            a.prefs.reduced_motion = std::env::var_os("RUSTY_DARTS_REDUCED").is_some();
+        }
+        app::apply_theme(&ui, &mut a);
+    }
+    app::wire(&ui, &shared);
+
+    match demo {
+        Some(screen) => {
+            demo::run(&ui, &shared, &screen)?;
+            demo::schedule_snapshot(&ui);
+        }
+        None => {
+            app::show_home(&ui, &mut shared.borrow_mut());
+            if let Ok(script) = std::env::var("RUSTY_DARTS_SCRIPT") {
+                demo::run_script(&ui, &shared, &script)?;
+                demo::schedule_snapshot(&ui);
+            }
+        }
+    }
+    ui.run()?;
+    Ok(())
+}

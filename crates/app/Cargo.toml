@@ -1,0 +1,25 @@
+[package]
+name = "darts-app"
+description = "Rusty Darts: the Slint desktop app."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "rusty-darts"
+path = "src/main.rs"
+
+[dependencies]
+darts-core.workspace = true
+darts-storage.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+slint.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+
+[lints]
+workspace = true

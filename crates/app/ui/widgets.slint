@@ -1,0 +1,297 @@
+// Small building blocks for the menu screens. Buttons and inputs have a
+// 4 px radius and a 2 px focus outline in `text` with a 2 px gap.
+
+import { Theme } from "theme.slint";
+
+export enum ButtonKind { primary, secondary, quiet }
+
+// The focus outline drawn around a control.
+export component FocusRing inherits Rectangle {
+    in property <bool> shown;
+    in property <length> target-w;
+    in property <length> target-h;
+    x: -(Theme.focus-width + Theme.focus-gap);
+    y: -(Theme.focus-width + Theme.focus-gap);
+    width: target-w + 2 * (Theme.focus-width + Theme.focus-gap);
+    height: target-h + 2 * (Theme.focus-width + Theme.focus-gap);
+    border-width: shown ? Theme.focus-width : 0;
+    border-color: Theme.text;
+    border-radius: Theme.radius + Theme.focus-width + Theme.focus-gap;
+    background: transparent;
+}
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <ButtonKind> kind: ButtonKind.secondary;
+    in property <bool> enabled: true;
+    in property <length> font-size: Theme.size-body;
+    in property <bool> selected: false;
+    out property <bool> has-focus: fs.has-focus;
+    callback clicked();
+
+    min-height: Theme.control-height;
+    min-width: label.preferred-width + 2 * Theme.s20;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius;
+    background: kind == ButtonKind.primary ? Theme.text
+        : kind == ButtonKind.secondary ? (selected ? Theme.verdigris : Theme.plate)
+        : transparent;
+    opacity: enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { if enabled { clicked(); } }
+
+    public function grab-focus() { fs.focus(); }
+
+    ring := FocusRing { shown: fs.has-focus; target-w: parent.width; target-h: parent.height; }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { fs.focus(); root.clicked(); }
+    }
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") && root.enabled {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    hover := Rectangle {
+        border-radius: Theme.radius;
+        background: touch.has-hover && root.enabled ? Theme.text.with-alpha(0.08) : transparent;
+    }
+
+    label := Text {
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: Theme.semibold;
+        color: root.kind == ButtonKind.primary ? Theme.steel
+            : root.selected && root.kind == ButtonKind.secondary ? Theme.steel
+            : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        x: Theme.s12;
+        width: parent.width - 2 * Theme.s12;
+    }
+}
+
+export component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> invalid: false;
+    out property <bool> has-focus: input.has-focus;
+    callback accepted(string);
+    callback edited(string);
+    callback escape();
+
+    public function grab-focus() { input.focus(); }
+    public function clear() { input.text = ""; }
+
+    min-height: Theme.control-height;
+    min-width: 160px;
+    horizontal-stretch: 1;
+    border-radius: Theme.radius;
+    background: Theme.plate;
+    border-width: invalid ? 2px : 0;
+    border-color: Theme.alarm;
+
+    FocusRing { shown: input.has-focus; target-w: parent.width; target-h: parent.height; }
+
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+
+    Text {
+        x: Theme.s12;
+        width: parent.width - 2 * Theme.s12;
+        text: root.placeholder;
+        visible: input.text == "";
+        color: Theme.text-muted;
+        font-size: Theme.size-body;
+        vertical-alignment: center;
+    }
+
+    input := TextInput {
+        x: Theme.s12;
+        width: parent.width - 2 * Theme.s12;
+        text <=> root.text;
+        single-line: true;
+        font-size: Theme.size-body;
+        color: Theme.text;
+        selection-background-color: Theme.verdigris.with-alpha(0.4);
+        selection-foreground-color: Theme.text;
+        vertical-alignment: center;
+        accessible-label: root.placeholder;
+        accepted => { root.accepted(self.text); }
+        edited => { root.edited(self.text); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.escape();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// On/off switch with a label. Shows the state in words, not by colour only.
+export component Toggle inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> checked;
+    in property <string> on-text: "On";
+    in property <string> off-text: "Off";
+    callback toggled(bool);
+    public function grab-focus() { fs.focus(); }
+
+    min-height: Theme.control-height;
+    accessible-role: checkbox;
+    accessible-checked: checked;
+    accessible-label: label;
+    accessible-action-default => { root.toggled(!root.checked); }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { fs.focus(); root.toggled(!root.checked); }
+    }
+    fs := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.toggled(!root.checked);
+                return accept;
+            }
+            reject
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.s12;
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.label;
+                font-size: Theme.size-body;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            if root.hint != "": Text {
+                text: root.hint;
+                font-size: Theme.size-small;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle {
+            width: 76px;
+            height: 32px;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.radius;
+            background: root.checked ? Theme.verdigris : Theme.plate;
+            FocusRing { shown: fs.has-focus; target-w: parent.width; target-h: parent.height; }
+            Text {
+                text: root.checked ? root.on-text : root.off-text;
+                font-size: Theme.size-small;
+                font-weight: Theme.semibold;
+                color: root.checked ? Theme.steel : Theme.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// A row of mutually exclusive choices.
+export component Segmented inherits HorizontalLayout {
+    in property <[string]> options;
+    in property <int> current;
+    callback chosen(int);
+    spacing: Theme.s4;
+    alignment: start;
+    for option[i] in root.options: Button {
+        text: option;
+        selected: i == root.current;
+        clicked => { root.chosen(i); }
+        accessible-checked: i == root.current;
+    }
+}
+
+// A number with minus and plus buttons.
+export component Stepper inherits HorizontalLayout {
+    in property <int> value;
+    in property <int> minimum: 1;
+    in property <int> maximum: 99;
+    callback changed-to(int);
+    spacing: Theme.s8;
+    alignment: start;
+    Button {
+        text: "−";
+        enabled: root.value > root.minimum;
+        clicked => { root.changed-to(root.value - 1); }
+        accessible-label: "Fewer";
+    }
+    Text {
+        text: root.value;
+        min-width: 40px;
+        font-size: Theme.size-large;
+        font-weight: Theme.semibold;
+        color: Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Button {
+        text: "+";
+        enabled: root.value < root.maximum;
+        clicked => { root.changed-to(root.value + 1); }
+        accessible-label: "More";
+    }
+}
+
+export component Heading inherits Text {
+    font-size: Theme.size-title;
+    font-weight: Theme.semibold;
+    color: Theme.text;
+    overflow: elide;
+}
+
+export component SectionTitle inherits Text {
+    font-size: Theme.size-large;
+    font-weight: Theme.semibold;
+    color: Theme.text;
+}
+
+export component Body inherits Text {
+    font-size: Theme.size-body;
+    color: Theme.text;
+    wrap: word-wrap;
+}
+
+export component Muted inherits Text {
+    font-size: Theme.size-small;
+    color: Theme.text-muted;
+    wrap: word-wrap;
+}
+
+// A screen with a title row and scrollable-free content column.
+export component ScreenHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> back-text: "Back";
+    callback back();
+    spacing: Theme.s20;
+    alignment: start;
+    back-button := Button {
+        text: root.back-text;
+        kind: ButtonKind.quiet;
+        clicked => { root.back(); }
+    }
+    Heading {
+        text: root.title;
+        vertical-alignment: center;
+    }
+}

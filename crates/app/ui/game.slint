@@ -1,0 +1,770 @@
+// The game screen (DESIGN.md "Game screen", "Voice strip", "Motion").
+
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+import { Button, ButtonKind, FocusRing } from "widgets.slint";
+import {
+    PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
+    BannerData, BannerKind, StatRow
+} from "types.slint";
+
+// Width of one digit cell relative to the font size (see layout.rs).
+global ScoreMetrics {
+    out property <float> cell-em: 0.44;
+    out property <float> cap-em: 0.655;
+}
+
+// A score drawn digit by digit in fixed-width cells, so it does not shift
+// when it changes.
+export component ScoreDigits inherits Rectangle {
+    in property <int> value;
+    in property <length> size;
+    in property <string> suffix: "";
+    property <int> digits: value >= 100 ? 3 : value >= 10 ? 2 : 1;
+    property <length> cell: size * ScoreMetrics.cell-em;
+    property <length> suffix-w: suffix == "" ? 0 : cell * 0.85;
+    property <length> total: digits * cell + suffix-w;
+    width: total;
+    height: size * ScoreMetrics.cap-em;
+    accessible-role: text;
+    accessible-label: value + suffix;
+
+    for i in 3: Text {
+        visible: i >= 3 - root.digits;
+        x: (i - (3 - root.digits)) * root.cell;
+        y: (parent.height - self.height) / 2;
+        width: root.cell;
+        height: root.size * 1.2;
+        text: i == 0 ? Math.floor(root.value / 100)
+            : i == 1 ? Math.mod(Math.floor(root.value / 10), 10)
+            : Math.mod(root.value, 10);
+        font-family: Theme.score-family;
+        font-weight: Theme.extrabold;
+        font-size: root.size;
+        color: Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.suffix != "": Text {
+        x: root.digits * root.cell;
+        y: (parent.height - self.height) / 2;
+        width: root.suffix-w;
+        height: root.size * 1.2;
+        text: root.suffix;
+        font-family: Theme.score-family;
+        font-weight: Theme.extrabold;
+        font-size: root.size;
+        color: Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// The rust level with its eaten edge. Fills its parent.
+component RustFill inherits Rectangle {
+    in property <float> level;
+    // Fill the whole panel (bust jump, leg won), whatever the level.
+    in property <bool> full;
+    in property <duration> duration;
+    in property <string> edge-fill;
+    in property <string> edge-line;
+    property <float> shown: full ? 1.0 : level;
+    animate shown { duration: root.duration; easing: ease-out; }
+    property <length> edge-h: Math.max(4px, root.height * 0.03);
+    property <length> fill-h: shown * root.height;
+
+    solid := Rectangle {
+        y: parent.height - root.fill-h;
+        height: root.fill-h;
+        width: parent.width;
+        background: Theme.rust;
+    }
+    Path {
+        visible: root.shown > 0.0005;
+        x: 0;
+        y: solid.y - root.edge-h + 1px;
+        width: parent.width;
+        height: root.edge-h;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 1000;
+        viewbox-height: 100;
+        fit: fill;
+        commands: root.edge-fill;
+        fill: Theme.rust;
+        stroke-width: 0;
+    }
+    Path {
+        visible: root.shown > 0.0005 && root.shown < 0.999;
+        x: 0;
+        y: solid.y - root.edge-h + 1px;
+        width: parent.width;
+        height: root.edge-h;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 1000;
+        viewbox-height: 100;
+        fit: fill;
+        commands: root.edge-line;
+        fill: transparent;
+        stroke: Theme.rust-edge;
+        stroke-width: Math.max(1.5px, root.edge-h * 0.12);
+        stroke-line-join: round;
+    }
+}
+
+// The checkout route: the next dart at full strength, later darts at 70 %.
+component RouteLine inherits HorizontalLayout {
+    in property <[string]> route;
+    in property <int> leaves;
+    in property <length> size;
+    alignment: center;
+    spacing: size * 0.4;
+    for target[i] in root.route: Text {
+        text: target;
+        font-family: Theme.score-family;
+        font-weight: Theme.extrabold;
+        font-size: root.size;
+        color: Theme.text;
+        opacity: i == 0 ? 1 : Theme.later-dart-opacity;
+        vertical-alignment: center;
+    }
+    if root.leaves >= 0: Text {
+        text: Strings.leaves(root.leaves);
+        font-family: Theme.score-family;
+        font-weight: Theme.extrabold;
+        font-size: root.size * 0.7;
+        color: Theme.text;
+        opacity: Theme.later-dart-opacity;
+        vertical-alignment: center;
+    }
+}
+
+// Large choice buttons for questions after a visit.
+component ChoiceButton inherits Rectangle {
+    in property <int> number;
+    in property <length> size;
+    callback clicked();
+    width: size * 1.6;
+    height: size * 1.6;
+    border-radius: Theme.radius;
+    background: Theme.text;
+    accessible-role: button;
+    accessible-label: number;
+    accessible-action-default => { root.clicked(); }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Text {
+        text: root.number;
+        font-family: Theme.score-family;
+        font-weight: Theme.extrabold;
+        font-size: root.size;
+        color: Theme.steel;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component QuestionView inherits Rectangle {
+    in property <QuestionData> question;
+    in property <LayoutData> layout;
+    callback answer(int);
+    background: Theme.steel;
+    property <int> count: question.last - question.first + 1;
+    property <length> choice-size: Math.min(self.height * 0.22, self.width / (count * 2.2));
+    VerticalLayout {
+        padding: Theme.s32;
+        spacing: layout.name * 0.6;
+        alignment: center;
+        Text {
+            text: root.question.kind == QuestionKind.checkout-dart ? Strings.which-dart : Strings.darts-at-double;
+            font-size: root.layout.name;
+            font-weight: Theme.semibold;
+            color: Theme.text;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: root.choice-size * 0.5;
+            for i in root.count: ChoiceButton {
+                number: root.question.first + i;
+                size: root.choice-size;
+                clicked => { root.answer(root.question.first + i); }
+            }
+        }
+        Text {
+            text: Strings.question-hint;
+            font-size: Theme.size-body;
+            color: Theme.text-muted;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component PlayerPanel inherits Rectangle {
+    in property <PanelData> data;
+    in property <LayoutData> layout;
+    in property <bool> big;
+    in property <bool> focused;
+    in property <bool> full;
+    in property <duration> level-duration;
+    in property <BannerData> banner;
+    in property <QuestionData> question;
+    in property <bool> uses-sets;
+    callback answer(int);
+
+    property <bool> show-banner: banner.kind != BannerKind.none && banner.player == data.index;
+    // A won leg, set or match replaces the panel content with words.
+    property <bool> hide-content: show-banner && (banner.kind == BannerKind.leg || banner.kind == BannerKind.set || banner.kind == BannerKind.match);
+    property <length> score-size: focused ? layout.active-score : layout.other-score;
+    animate score-size { delay: Theme.swap-delay; duration: Theme.swap; easing: ease-in-out; }
+    property <length> pad: Math.max(Theme.s12, layout.name * 0.5);
+    property <length> row-label-size: Math.min(layout.name, root.height * 0.32);
+    property <length> row-small: Math.min(layout.small, root.height * 0.22);
+    // Name column width in a row panel: what the score leaves.
+    property <bool> room-for-last: root.width - 3 * ScoreMetrics.cell-em * root.score-size - 3 * root.pad > root.row-small * 9;
+
+    clip: true;
+    background: Theme.steel;
+    accessible-role: groupbox;
+    accessible-label: data.name;
+
+    RustFill {
+        level: root.data.level;
+        full: root.full;
+        duration: root.level-duration;
+        edge-fill: root.data.edge-fill;
+        edge-line: root.data.edge-line;
+    }
+
+    // Turn marker: a solid bar across the top of the active panel (shape,
+    // not colour, says whose turn it is).
+    Rectangle {
+        y: 0;
+        height: Math.max(4px, root.layout.name * 0.14);
+        width: parent.width;
+        background: Theme.text;
+        visible: root.data.active;
+    }
+
+    if root.big && !root.hide-content: VerticalLayout {
+        padding: root.pad;
+        padding-top: root.pad * 1.2;
+        spacing: 0;
+        HorizontalLayout {
+            spacing: root.pad;
+            Text {
+                text: root.data.name;
+                font-family: Theme.score-family;
+                font-weight: Theme.extrabold;
+                font-size: root.layout.name;
+                color: Theme.text;
+                overflow: elide;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            if root.layout.show-legs && root.uses-sets: Text {
+                text: Strings.sets-count(root.data.sets);
+                font-size: root.layout.small;
+                color: Theme.text;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+            if root.layout.show-legs: Text {
+                text: Strings.legs-count(root.data.legs);
+                font-size: root.layout.small;
+                color: Theme.text;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            ScoreDigits {
+                value: root.data.remaining;
+                size: root.score-size;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        Rectangle {
+            height: root.layout.route * 1.25;
+            RouteLine {
+                route: root.data.active ? root.data.route : [];
+                leaves: root.data.active ? root.data.leaves : -1;
+                size: root.layout.route;
+                width: parent.width;
+                height: parent.height;
+            }
+            // The word "Bust" appears where the route would be.
+            if root.show-banner && root.banner.kind == BannerKind.bust: Text {
+                text: Strings.bust;
+                font-family: Theme.score-family;
+                font-weight: Theme.extrabold;
+                font-size: root.layout.route;
+                color: Theme.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            spacing: root.pad * 1.5;
+            height: root.layout.show-last || root.layout.show-averages ? root.layout.small * 1.4 : 0;
+            if root.layout.show-last: Text {
+                text: !root.data.has-last ? "" : root.data.last-bust ? Strings.last-bust : Strings.last-visit(root.data.last);
+                font-size: root.layout.small;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            // In a narrow panel the average is dropped first.
+            if root.layout.show-averages && root.width > root.layout.small * 13: Text {
+                text: Strings.average(root.data.average);
+                font-size: root.layout.small;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+
+    if !root.big && !root.hide-content: HorizontalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        spacing: root.pad;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.data.name;
+                font-family: Theme.score-family;
+                font-weight: Theme.extrabold;
+                font-size: root.row-label-size;
+                color: Theme.text;
+                overflow: elide;
+            }
+            // Legs, then the last visit when there is room (DESIGN.md drop
+            // order: averages, last visit, legs).
+            if root.layout.show-legs || root.layout.show-last: HorizontalLayout {
+                spacing: root.row-small * 0.8;
+                if root.layout.show-legs: Text {
+                    text: Strings.legs-count(root.data.legs);
+                    font-size: root.row-small;
+                    color: Theme.text;
+                    horizontal-stretch: 0;
+                }
+                if root.layout.show-last && root.data.has-last && root.room-for-last: Text {
+                    text: root.data.last-bust ? Strings.last-bust : Strings.last-visit(root.data.last);
+                    font-size: root.row-small;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        Rectangle {
+            width: score.width;
+            horizontal-stretch: 0;
+            score := ScoreDigits {
+                value: root.data.remaining;
+                size: root.score-size;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+    }
+
+    // A 180 fills the panel edge to edge for 1.2 s.
+    if root.show-banner && root.banner.kind == BannerKind.ton-eighty: Rectangle {
+        background: Theme.steel;
+        ScoreDigits {
+            value: 180;
+            size: Math.min(parent.width * 0.92 / (3 * ScoreMetrics.cell-em), parent.height * 0.9 / ScoreMetrics.cap-em);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+
+    // Leg, set or match won: words over the full rust.
+    if root.show-banner && (root.banner.kind == BannerKind.leg || root.banner.kind == BannerKind.set || root.banner.kind == BannerKind.match): Text {
+        x: root.pad;
+        width: parent.width - 2 * root.pad;
+        text: root.banner.kind == BannerKind.leg ? Strings.leg-to(root.banner.name)
+            : root.banner.kind == BannerKind.set ? Strings.set-to(root.banner.name)
+            : Strings.match-to(root.banner.name);
+        font-family: Theme.score-family;
+        font-weight: Theme.extrabold;
+        font-size: root.big ? root.layout.route * 1.2 : Math.min(root.layout.route, root.height * 0.5);
+        color: Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    if root.data.active && root.question.kind != QuestionKind.none: QuestionView {
+        question: root.question;
+        layout: root.layout;
+        answer(n) => { root.answer(n); }
+    }
+}
+
+// The fixed-height strip at the bottom: microphone state and what was
+// entered or heard.
+export component VoiceStrip inherits Rectangle {
+    in property <StripData> strip;
+    in property <LayoutData> layout;
+    background: Theme.plate;
+    height: layout.strip-height;
+    property <bool> alarm: strip.kind == StripKind.too-high || strip.kind == StripKind.impossible
+        || strip.kind == StripKind.no-checkout || strip.kind == StripKind.save-failed;
+    property <length> text-size: layout.name;
+    property <length> pad: Math.max(Theme.s12, layout.name * 0.5);
+
+    HorizontalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        spacing: root.pad;
+        // Microphone state: a hollow dot and words (voice comes later).
+        HorizontalLayout {
+            spacing: root.text-size * 0.3;
+            horizontal-stretch: 0;
+            Rectangle {
+                width: root.text-size * 0.42;
+                height: self.width;
+                y: (parent.height - self.height) / 2;
+                border-radius: self.width / 2;
+                border-width: Math.max(2px, self.width * 0.16);
+                border-color: Theme.text-muted;
+            }
+            Text {
+                text: Strings.voice-off;
+                font-size: root.text-size * 0.6;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+        }
+        if root.alarm: Rectangle {
+            width: root.text-size * 0.7;
+            height: self.width;
+            y: (parent.height - self.height) / 2;
+            border-radius: self.width / 2;
+            background: Theme.alarm;
+            horizontal-stretch: 0;
+            Text {
+                text: "!";
+                font-weight: Theme.extrabold;
+                font-size: parent.height * 0.75;
+                color: Theme.plate;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: root.strip.kind == StripKind.typing ? root.text-size : root.text-size * 0.72;
+            font-family: root.strip.kind == StripKind.typing ? Theme.score-family : Theme.body-family;
+            font-weight: root.strip.kind == StripKind.typing ? Theme.extrabold : Theme.semibold;
+            color: root.alarm ? Theme.alarm : Theme.text;
+            text: root.strip.kind == StripKind.typing ? root.strip.digits
+                : root.strip.kind == StripKind.recorded ? Strings.recorded(root.strip.value) + "    " + Strings.press-undo
+                : root.strip.kind == StripKind.recorded-bust ? Strings.recorded-bust + "    " + Strings.press-undo
+                : root.strip.kind == StripKind.too-high ? Strings.too-high(root.strip.value)
+                : root.strip.kind == StripKind.impossible ? Strings.impossible(root.strip.value)
+                : root.strip.kind == StripKind.no-checkout ? Strings.no-checkout(root.strip.value)
+                : root.strip.kind == StripKind.voice-later ? Strings.voice-later
+                : root.strip.kind == StripKind.undone ? Strings.undone
+                : root.strip.kind == StripKind.nothing-to-undo ? Strings.nothing-to-undo
+                : root.strip.kind == StripKind.save-failed ? Strings.save-failed
+                : root.strip.kind == StripKind.match-won ? Strings.match-won
+                : Strings.type-score;
+        }
+        Text {
+            horizontal-stretch: 0;
+            text: Strings.shortcuts-hint;
+            font-size: Theme.size-small;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Dialog inherits Rectangle {
+    // Dialogs have square corners.
+    background: Theme.plate;
+    border-radius: 0;
+}
+
+component StatsOverlay inherits Rectangle {
+    in property <[StatRow]> rows;
+    in property <LayoutData> layout;
+    in property <bool> uses-sets;
+    property <length> size: Math.max(Theme.size-body, layout.small * 0.8);
+    property <length> name-w: Math.min(self.width * 0.28, 260px + size * 4);
+    background: Theme.scrim;
+    TouchArea { }
+    Dialog {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: Math.min(parent.width - 2 * Theme.s20, 1600px);
+        height: Math.min(parent.height - 2 * Theme.s20, content.preferred-height);
+        content := VerticalLayout {
+            padding: Theme.s32;
+            spacing: Theme.s12;
+            Text {
+                text: Strings.match-stats;
+                font-size: root.size * 1.3;
+                font-weight: Theme.semibold;
+                color: Theme.text;
+            }
+            HorizontalLayout {
+                spacing: Theme.s12;
+                Rectangle { width: root.name-w; }
+                for h in [Strings.stat-average, Strings.stat-leg-average, Strings.stat-first9, Strings.stat-checkout, Strings.stat-highest-checkout, Strings.stat-180s, root.uses-sets ? Strings.stat-sets : Strings.stat-legs]: Text {
+                    text: h;
+                    font-size: root.size * 0.8;
+                    color: Theme.text-muted;
+                    horizontal-alignment: right;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+            }
+            for r in root.rows: HorizontalLayout {
+                spacing: Theme.s12;
+                Text {
+                    width: root.name-w;
+                    text: r.name;
+                    font-size: root.size;
+                    font-weight: Theme.semibold;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                for v in [r.average, r.leg-average, r.first9, r.checkout, r.highest, "" + r.s180, "" + (root.uses-sets ? r.sets : r.legs)]: Text {
+                    text: v;
+                    font-size: root.size;
+                    color: Theme.text;
+                    horizontal-alignment: right;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+            }
+            Text {
+                text: Strings.closes-next-visit;
+                font-size: Theme.size-small;
+                color: Theme.text-muted;
+            }
+        }
+    }
+}
+
+component ShortcutsOverlay inherits Rectangle {
+    callback close();
+    background: Theme.scrim;
+    TouchArea { clicked => { root.close(); } }
+    Dialog {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: Math.min(parent.width - 2 * Theme.s20, 560px);
+        height: Math.min(parent.height - 2 * Theme.s20, list.preferred-height);
+        TouchArea { }
+        list := VerticalLayout {
+            padding: Theme.s32;
+            spacing: Theme.s8;
+            Text {
+                text: Strings.shortcuts;
+                font-size: Theme.size-title;
+                font-weight: Theme.semibold;
+                color: Theme.text;
+            }
+            for row in [
+                [Strings.key-digits, Strings.key-digits-do],
+                [Strings.key-backspace, Strings.key-backspace-do],
+                [Strings.key-u, Strings.key-u-do],
+                [Strings.key-b, Strings.key-b-do],
+                [Strings.key-m, Strings.key-m-do],
+                [Strings.key-s, Strings.key-s-do],
+                [Strings.key-f, Strings.key-f-do],
+                [Strings.key-help, Strings.key-help-do],
+                [Strings.key-esc, Strings.key-esc-do],
+            ]: HorizontalLayout {
+                spacing: Theme.s20;
+                Text {
+                    width: 140px;
+                    text: row[0];
+                    font-size: Theme.size-body;
+                    font-weight: Theme.semibold;
+                    color: Theme.text;
+                }
+                Text {
+                    text: row[1];
+                    font-size: Theme.size-body;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+component LeaveDialog inherits Rectangle {
+    callback keep();
+    callback save-leave();
+    callback abandon();
+    public function focus-first() { keep-btn.grab-focus(); }
+    background: Theme.scrim;
+    TouchArea { }
+    Dialog {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: Math.min(parent.width - 2 * Theme.s20, 560px);
+        height: box.preferred-height;
+        box := VerticalLayout {
+            padding: Theme.s32;
+            spacing: Theme.s20;
+            Text {
+                text: Strings.leave-title;
+                font-size: Theme.size-title;
+                font-weight: Theme.semibold;
+                color: Theme.text;
+            }
+            Text {
+                text: Strings.leave-body;
+                font-size: Theme.size-body;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: Theme.s12;
+                alignment: start;
+                keep-btn := Button {
+                    text: Strings.keep-playing;
+                    kind: ButtonKind.primary;
+                    clicked => { root.keep(); }
+                }
+                Button {
+                    text: Strings.save-and-leave;
+                    clicked => { root.save-leave(); }
+                }
+                Button {
+                    text: Strings.abandon-match;
+                    kind: ButtonKind.quiet;
+                    clicked => { root.abandon(); }
+                }
+            }
+        }
+    }
+}
+
+export component GameScreen inherits Rectangle {
+    in property <[PanelData]> panels;
+    in property <LayoutData> layout;
+    in property <StripData> strip;
+    in property <QuestionData> question;
+    in property <BannerData> banner;
+    in property <int> flash-player: -1;
+    in property <duration> level-duration: Theme.rise;
+    in property <bool> uses-sets;
+    in property <bool> stats-open;
+    in property <bool> shortcuts-open;
+    in property <bool> leave-open;
+    in property <[StatRow]> stat-rows;
+    // Returns true when the key was handled.
+    callback key(string) -> bool;
+    callback answer(int);
+    callback leave-keep();
+    callback leave-save();
+    callback leave-abandon();
+    callback close-shortcuts();
+
+    public function focus-game() { scope.focus(); }
+
+    background: Theme.steel;
+    property <int> n: panels.length;
+    property <length> body-h: self.height - layout.strip-height;
+    property <length> active-w: self.width * layout.active-share;
+
+    changed leave-open => {
+        if leave-open { leave.focus-first(); } else { scope.focus(); }
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
+                return reject;
+            }
+            if root.key(event.text) { return accept; }
+            reject
+        }
+    }
+
+    for p in root.panels: PlayerPanel {
+        data: p;
+        layout: root.layout;
+        uses-sets: root.uses-sets;
+        focused: p.slot == 0;
+        big: root.layout.arrangement <= 1 || p.slot == 0;
+        full: root.flash-player == p.index;
+        level-duration: root.level-duration;
+        banner: root.banner;
+        question: root.question;
+        answer(v) => { root.answer(v); }
+
+        // Single and duo: players keep their side. Column and stacked: the
+        // active player first, the others in throwing order.
+        x: root.layout.arrangement == 0 ? 0
+            : root.layout.arrangement == 1 ? (p.index == 0 ? 0 : (p.slot == 0 ? root.width - root.active-w : root.active-w))
+            : root.layout.arrangement == 2 ? (p.slot == 0 ? 0 : root.active-w)
+            : 0;
+        y: root.layout.arrangement <= 1 ? 0
+            : root.layout.arrangement == 2 ? (p.slot == 0 ? 0 : (p.slot - 1) * root.body-h / Math.max(1, root.n - 1))
+            : (p.slot == 0 ? 0 : root.body-h * root.layout.active-share + (p.slot - 1) * root.body-h * (1 - root.layout.active-share) / Math.max(1, root.n - 1));
+        width: root.layout.arrangement == 0 ? root.width
+            : root.layout.arrangement == 1 ? (p.slot == 0 ? root.active-w : root.width - root.active-w)
+            : root.layout.arrangement == 2 ? (p.slot == 0 ? root.active-w : root.width - root.active-w)
+            : root.width;
+        height: root.layout.arrangement <= 1 ? root.body-h
+            : root.layout.arrangement == 2 ? (p.slot == 0 ? root.body-h : root.body-h / Math.max(1, root.n - 1))
+            : (p.slot == 0 ? root.body-h * root.layout.active-share : root.body-h * (1 - root.layout.active-share) / Math.max(1, root.n - 1));
+        animate x, y, width, height { delay: Theme.swap-delay; duration: Theme.swap; easing: ease-in-out; }
+    }
+
+    // Thin seams between rows so stacked panels with equal rust stay apart.
+    for p in root.panels: Rectangle {
+        visible: root.layout.arrangement >= 2 && p.slot >= 2;
+        x: root.layout.arrangement == 2 ? root.active-w : 0;
+        width: root.layout.arrangement == 2 ? root.width - root.active-w : root.width;
+        y: root.layout.arrangement == 2
+            ? (p.slot - 1) * root.body-h / Math.max(1, root.n - 1)
+            : root.body-h * root.layout.active-share + (p.slot - 1) * root.body-h * (1 - root.layout.active-share) / Math.max(1, root.n - 1);
+        height: 1px;
+        background: Theme.plate;
+    }
+
+    VoiceStrip {
+        y: root.body-h;
+        width: root.width;
+        strip: root.strip;
+        layout: root.layout;
+    }
+
+    if root.stats-open: StatsOverlay {
+        rows: root.stat-rows;
+        layout: root.layout;
+        uses-sets: root.uses-sets;
+    }
+
+    if root.shortcuts-open: ShortcutsOverlay {
+        close => { root.close-shortcuts(); }
+    }
+
+    leave := LeaveDialog {
+        visible: root.leave-open;
+        keep => { root.leave-keep(); }
+        save-leave => { root.leave-save(); }
+        abandon => { root.leave-abandon(); }
+    }
+}

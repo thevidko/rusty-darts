@@ -1,0 +1,249 @@
+// The main window: one screen at a time.
+
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+import { GameScreen } from "game.slint";
+import {
+    HomeScreen, NewMatchScreen, SummaryScreen, PlayersScreen, SettingsScreen,
+    StatisticsScreen, AboutDialog
+} from "screens.slint";
+import {
+    PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
+    BannerData, BannerKind, StatRow, RecentRow, PickPlayer, PlayerRow,
+    SummaryPlayerData, SummaryLegData, Screen
+} from "types.slint";
+
+export { Theme, Strings, PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
+    BannerData, BannerKind, StatRow, RecentRow, PickPlayer, PlayerRow, SummaryPlayerData,
+    SummaryLegData, Screen }
+
+export component AppWindow inherits Window {
+    title: Strings.app-title;
+    icon: @image-url("../icons/rusty-darts.svg");
+    min-width: 800px;
+    min-height: 600px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: Theme.steel;
+    default-font-family: Theme.body-family;
+    default-font-size: Theme.size-body;
+
+    in-out property <Screen> screen: Screen.home;
+    in property <string> version;
+    in-out property <bool> about-open;
+
+    // Theme: Rust reads the system scheme and decides.
+    out property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;
+    callback system-dark-changed(bool);
+    changed system-dark => { root.system-dark-changed(self.system-dark); }
+    callback apply-scheme(bool);
+    apply-scheme(dark) => {
+        Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
+    }
+    in property <int> theme-mode;
+    in property <bool> reduced-motion;
+    in property <bool> double-prompts: true;
+
+    // Home
+    in property <bool> can-continue;
+    in property <string> continue-detail;
+    in property <bool> can-play-again;
+    in property <string> play-again-detail;
+    in property <[RecentRow]> recent;
+    callback continue-match();
+    callback play-again();
+    callback new-match();
+    callback go-home();
+    callback open-players();
+    callback open-statistics();
+    callback open-settings();
+
+    // New match
+    in property <[PickPlayer]> nm-players;
+    in property <int> nm-picked-count;
+    in property <[string]> nm-picked-names;
+    in property <int> nm-start-index: 1;
+    in property <int> nm-legs: 3;
+    in property <int> nm-sets;
+    in property <int> nm-first;
+    in property <bool> nm-more-open;
+    in property <string> nm-message;
+    callback nm-toggle-player(string);
+    callback nm-add-player(string) -> bool;
+    callback nm-name-edited(string);
+    callback nm-set-start(int);
+    callback nm-set-legs(int);
+    callback nm-set-sets(int);
+    callback nm-set-first(int);
+    callback nm-toggle-more();
+    callback nm-start();
+    callback set-double-prompts(bool);
+
+    // Game
+    in property <[PanelData]> panels;
+    in property <StripData> strip;
+    in property <QuestionData> question;
+    in property <BannerData> banner;
+    in property <int> flash-player: -1;
+    in property <duration> level-duration: Theme.rise;
+    in property <bool> uses-sets;
+    in property <bool> stats-open;
+    in property <bool> shortcuts-open;
+    in property <bool> leave-open;
+    in property <[StatRow]> stat-rows;
+    pure callback compute-layout(length, length, int) -> LayoutData;
+    callback game-key(string) -> bool;
+    callback game-answer(int);
+    callback leave-keep();
+    callback leave-save();
+    callback leave-abandon();
+    callback close-shortcuts();
+
+    // Summary
+    in property <string> sum-winner;
+    in property <string> sum-result;
+    in property <[SummaryPlayerData]> sum-players;
+    in property <[SummaryLegData]> sum-legs;
+    in property <bool> sum-uses-sets;
+    in property <bool> sum-can-undo;
+    callback sum-play-again();
+    callback sum-done();
+    callback sum-undo();
+
+    // Players
+    in property <[PlayerRow]> pl-rows;
+    in property <bool> pl-show-archived;
+    in property <string> pl-editing-id;
+    in property <string> pl-message;
+    callback pl-add(string) -> bool;
+    callback pl-name-edited(string);
+    callback pl-start-rename(string);
+    callback pl-rename(string, string) -> bool;
+    callback pl-cancel-rename();
+    callback pl-set-archived(string, bool);
+    callback pl-set-show-archived(bool);
+
+    // Settings
+    callback set-theme(int);
+    callback set-reduced-motion(bool);
+
+    // Statistics
+    in property <bool> has-matches;
+
+    if root.screen == Screen.home: HomeScreen {
+        can-continue: root.can-continue;
+        continue-detail: root.continue-detail;
+        can-play-again: root.can-play-again;
+        play-again-detail: root.play-again-detail;
+        recent: root.recent;
+        continue-match => { root.continue-match(); }
+        play-again => { root.play-again(); }
+        new-match => { root.new-match(); }
+        open-players => { root.open-players(); }
+        open-statistics => { root.open-statistics(); }
+        open-settings => { root.open-settings(); }
+        init => { self.focus-primary(); }
+    }
+
+    if root.screen == Screen.new-match: NewMatchScreen {
+        players: root.nm-players;
+        picked-count: root.nm-picked-count;
+        picked-names: root.nm-picked-names;
+        start-index: root.nm-start-index;
+        legs: root.nm-legs;
+        sets: root.nm-sets;
+        first-player: root.nm-first;
+        double-prompts: root.double-prompts;
+        more-open: root.nm-more-open;
+        message: root.nm-message;
+        back => { root.go-home(); }
+        toggle-player(id) => { root.nm-toggle-player(id); }
+        add-player(name) => { return root.nm-add-player(name); }
+        name-edited(t) => { root.nm-name-edited(t); }
+        set-start(i) => { root.nm-set-start(i); }
+        set-legs(v) => { root.nm-set-legs(v); }
+        set-sets(v) => { root.nm-set-sets(v); }
+        set-first(i) => { root.nm-set-first(i); }
+        set-double-prompts(v) => { root.set-double-prompts(v); }
+        toggle-more => { root.nm-toggle-more(); }
+        start-match => { root.nm-start(); }
+        init => { self.focus-primary(); }
+    }
+
+    if root.screen == Screen.game: GameScreen {
+        panels: root.panels;
+        layout: root.compute-layout(root.width, root.height, root.panels.length);
+        strip: root.strip;
+        question: root.question;
+        banner: root.banner;
+        flash-player: root.flash-player;
+        level-duration: root.level-duration;
+        uses-sets: root.uses-sets;
+        stats-open: root.stats-open;
+        shortcuts-open: root.shortcuts-open;
+        leave-open: root.leave-open;
+        stat-rows: root.stat-rows;
+        key(k) => { return root.game-key(k); }
+        answer(v) => { root.game-answer(v); }
+        leave-keep => { root.leave-keep(); }
+        leave-save => { root.leave-save(); }
+        leave-abandon => { root.leave-abandon(); }
+        close-shortcuts => { root.close-shortcuts(); }
+        init => { self.focus-game(); }
+    }
+
+    if root.screen == Screen.summary: SummaryScreen {
+        winner: root.sum-winner;
+        result: root.sum-result;
+        players: root.sum-players;
+        legs: root.sum-legs;
+        uses-sets: root.sum-uses-sets;
+        can-undo: root.sum-can-undo;
+        play-again => { root.sum-play-again(); }
+        done => { root.sum-done(); }
+        undo => { root.sum-undo(); }
+        init => { self.focus-primary(); }
+    }
+
+    if root.screen == Screen.players: PlayersScreen {
+        players: root.pl-rows;
+        show-archived: root.pl-show-archived;
+        editing-id: root.pl-editing-id;
+        message: root.pl-message;
+        back => { root.go-home(); }
+        add-player(name) => { return root.pl-add(name); }
+        name-edited(t) => { root.pl-name-edited(t); }
+        start-rename(id) => { root.pl-start-rename(id); }
+        rename(id, name) => { return root.pl-rename(id, name); }
+        cancel-rename => { root.pl-cancel-rename(); }
+        set-archived(id, a) => { root.pl-set-archived(id, a); }
+        set-show-archived(v) => { root.pl-set-show-archived(v); }
+        init => { self.focus-primary(); }
+    }
+
+    if root.screen == Screen.settings: SettingsScreen {
+        theme-mode: root.theme-mode;
+        reduced-motion: root.reduced-motion;
+        double-prompts: root.double-prompts;
+        back => { root.go-home(); }
+        set-theme(i) => { root.set-theme(i); }
+        set-reduced-motion(v) => { root.set-reduced-motion(v); }
+        set-double-prompts(v) => { root.set-double-prompts(v); }
+        open-about => { root.about-open = true; }
+        init => { self.focus-primary(); }
+    }
+
+    if root.screen == Screen.statistics: StatisticsScreen {
+        has-matches: root.has-matches;
+        back => { root.go-home(); }
+        new-match => { root.new-match(); }
+        init => { self.focus-primary(); }
+    }
+
+    if root.about-open: AboutDialog {
+        version: root.version;
+        close => { root.about-open = false; }
+        init => { self.focus-primary(); }
+    }
+}

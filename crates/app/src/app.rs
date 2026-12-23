@@ -1,0 +1,1376 @@
+//! Wiring between the Slint UI and the app state.
+//!
+//! All state lives in [`App`] on the UI thread. Slint callbacks borrow it,
+//! change it and push the result back into the window.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use darts_core::event::{
+    Game, InputSource, MatchConfig, MatchEnd, MatchFormat, PlayerEntry, PlayerId, PlayerKind,
+};
+use darts_core::stats::{LiveStats, PlayerTotals};
+use darts_storage::{PlayerRecord, Store, StoreError, normalize_name};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+
+use crate::input::TypedTotal;
+use crate::layout::{Arrangement, game_layout};
+use crate::prefs::{Prefs, Setup, ThemeMode};
+use crate::session::{Session, SessionError, SystemSource, now};
+use crate::view::{self, average_text, game_view, summary_view};
+use crate::visit_flow::{Entry, Question, Refusal, Step, VisitFlow};
+use crate::{
+    AppWindow, BannerData, BannerKind, LayoutData, PanelData, PickPlayer, PlayerRow, QuestionData,
+    QuestionKind, RecentRow, Screen, StatRow, Strings, StripData, StripKind, SummaryLegData,
+    SummaryPlayerData, Theme,
+};
+
+/// Motion durations in milliseconds (DESIGN.md "Motion").
+mod motion {
+    pub const RISE: i64 = 400;
+    pub const FALL: i64 = 250;
+    pub const BUST_UP: u64 = 250;
+    pub const LEG_HOLD: u64 = 400 + 800;
+    pub const BANNER: u64 = 1500;
+    pub const TON_80: u64 = 1200;
+    pub const MATCH_TO_SUMMARY: u64 = 2000;
+}
+
+/// How the rust should move after a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Anim {
+    Instant,
+    Rise,
+    Fall,
+}
+
+#[derive(Debug, Default)]
+pub struct NewMatchState {
+    pub picked: Vec<PlayerId>,
+    pub start: u16,
+    pub legs: u8,
+    pub sets: u8,
+    pub first: usize,
+    pub more_open: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct PlayersState {
+    pub show_archived: bool,
+    pub editing: Option<PlayerId>,
+}
+
+pub struct App {
+    pub store: Store,
+    pub prefs: Prefs,
+    pub system_dark: bool,
+    pub scheme_overridden: bool,
+    pub src: SystemSource,
+    pub session: Option<Session>,
+    pub typed: TypedTotal,
+    pub flow: Option<VisitFlow>,
+    pub banner_token: u64,
+    pub nm: NewMatchState,
+    pub pl: PlayersState,
+    /// Screenshot mode: timed banners and flashes stay on screen.
+    pub freeze: bool,
+    pub panels: Rc<VecModel<PanelData>>,
+    pub stats_open: bool,
+}
+
+pub type Shared = Rc<RefCell<App>>;
+
+impl App {
+    pub fn new(store: Store) -> Self {
+        let prefs = Prefs::load(&store);
+        Self {
+            store,
+            prefs,
+            system_dark: true,
+            scheme_overridden: false,
+            src: SystemSource,
+            session: None,
+            typed: TypedTotal::default(),
+            flow: None,
+            banner_token: 0,
+            nm: NewMatchState::default(),
+            pl: PlayersState::default(),
+            freeze: false,
+            panels: Rc::new(VecModel::default()),
+            stats_open: false,
+        }
+    }
+}
+
+fn ss(s: impl AsRef<str>) -> SharedString {
+    SharedString::from(s.as_ref())
+}
+
+fn strings_model(items: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
+    ModelRc::new(VecModel::from(
+        items
+            .into_iter()
+            .map(SharedString::from)
+            .collect::<Vec<_>>(),
+    ))
+}
+
+fn id_str(id: PlayerId) -> SharedString {
+    ss(id.to_string())
+}
+
+fn parse_id(s: &str) -> Option<PlayerId> {
+    s.parse().ok()
+}
+
+// ---------------------------------------------------------------------------
+// Theme
+
+pub fn apply_theme(ui: &AppWindow, app: &mut App) {
+    let dark = match app.prefs.theme {
+        ThemeMode::System => app.system_dark,
+        ThemeMode::Dark => true,
+        ThemeMode::Light => false,
+    };
+    ui.global::<Theme>().set_dark(dark);
+    ui.global::<Theme>()
+        .set_reduced_motion(app.prefs.reduced_motion);
+    if app.prefs.theme != ThemeMode::System || app.scheme_overridden {
+        ui.invoke_apply_scheme(dark);
+        app.scheme_overridden = true;
+    }
+    ui.set_theme_mode(app.prefs.theme.index());
+    ui.set_reduced_motion(app.prefs.reduced_motion);
+    ui.set_double_prompts(app.prefs.double_prompts);
+}
+
+fn save_prefs(app: &App) {
+    if let Err(e) = app.prefs.save(&app.store) {
+        eprintln!("rusty-darts: could not save settings: {e:#}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Home
+
+/// "23 Dec 2026" in UTC.
+pub fn date_text(ui: &AppWindow, ms: i64) -> String {
+    let days = ms.div_euclid(86_400_000);
+    let (y, m, d) = civil_from_days(days);
+    let months = ui.global::<Strings>().get_months();
+    let month = months.row_data(m as usize - 1).unwrap_or_default();
+    format!("{d} {month} {y}")
+}
+
+/// Days since 1970-01-01 to (year, month, day). Howard Hinnant's algorithm.
+pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+fn names_text(ui: &AppWindow, names: &[String]) -> String {
+    let s = ui.global::<Strings>();
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, rest @ ..] => rest.iter().fold(first.clone(), |acc, n| {
+            s.invoke_vs(ss(acc), ss(n)).to_string()
+        }),
+    }
+}
+
+pub fn show_home(ui: &AppWindow, app: &mut App) {
+    app.session = None;
+    app.flow = None;
+    app.typed.clear();
+    let s = ui.global::<Strings>();
+    // Continue match
+    let unfinished = app.store.unfinished_match().ok().flatten();
+    let mut can_continue = false;
+    if let Some(id) = unfinished
+        && let Ok(events) = app.store.match_events(id)
+        && let Ok(sess) = Session::resume(&events)
+    {
+        let st = sess.state();
+        let names: Vec<String> = st.config().players.iter().map(|p| p.name.clone()).collect();
+        let detail = format!(
+            "{} · {} · {}",
+            st.start_score(),
+            names_text(ui, &names),
+            s.invoke_leg_n(i32::from(st.current_leg().number) + 1)
+        );
+        ui.set_continue_detail(ss(detail));
+        can_continue = true;
+    }
+    ui.set_can_continue(can_continue);
+    // Play again
+    let setup = app
+        .prefs
+        .last_setup
+        .clone()
+        .and_then(|s| valid_setup(app, s));
+    ui.set_can_play_again(setup.is_some());
+    if let Some(setup) = setup {
+        let names = setup_names(app, &setup);
+        ui.set_play_again_detail(ss(format!("{} · {}", setup.start, names_text(ui, &names))));
+    }
+    // Recent matches
+    let rows: Vec<RecentRow> = app
+        .store
+        .recent_matches(8)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| {
+            let detail = match (m.winner, m.closed) {
+                (Some(w), _) => s
+                    .invoke_won_by(ss(m.players.get(w).cloned().unwrap_or_default()))
+                    .to_string(),
+                (None, true) => s.get_abandoned().to_string(),
+                (None, false) => s.get_not_finished().to_string(),
+            };
+            RecentRow {
+                id: ss(m.id.to_string()),
+                title: ss(format!(
+                    "{} · {}",
+                    m.start_score,
+                    names_text(ui, &m.players)
+                )),
+                detail: ss(detail),
+                date: ss(date_text(ui, m.started.0)),
+            }
+        })
+        .collect();
+    ui.set_has_matches(!rows.is_empty());
+    ui.set_recent(ModelRc::new(VecModel::from(rows)));
+    ui.set_screen(Screen::Home);
+}
+
+/// Drops players that no longer exist or are archived.
+fn valid_setup(app: &App, mut setup: Setup) -> Option<Setup> {
+    let active: Vec<PlayerId> = app
+        .store
+        .players(false)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| p.id)
+        .collect();
+    setup.players.retain(|p| active.contains(p));
+    if setup.players.is_empty() {
+        return None;
+    }
+    if setup.first_player >= setup.players.len() {
+        setup.first_player = 0;
+    }
+    Some(setup)
+}
+
+fn setup_names(app: &App, setup: &Setup) -> Vec<String> {
+    setup
+        .players
+        .iter()
+        .filter_map(|id| app.store.player(*id).ok().flatten().map(|p| p.name))
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// New match
+
+pub fn open_new_match(ui: &AppWindow, app: &mut App) {
+    let setup = app
+        .prefs
+        .last_setup
+        .clone()
+        .and_then(|s| valid_setup(app, s))
+        .unwrap_or_default();
+    app.nm = NewMatchState {
+        picked: setup.players.clone(),
+        start: setup.start,
+        legs: setup.legs_to_win,
+        sets: setup.sets_to_win.unwrap_or(0),
+        first: setup.first_player,
+        more_open: false,
+    };
+    ui.set_nm_message(SharedString::new());
+    refresh_new_match(ui, app);
+    ui.set_screen(Screen::NewMatch);
+}
+
+pub fn refresh_new_match(ui: &AppWindow, app: &mut App) {
+    let players = app.store.players(false).unwrap_or_default();
+    let rows: Vec<PickPlayer> = players
+        .iter()
+        .map(|p| PickPlayer {
+            id: id_str(p.id),
+            name: ss(&p.name),
+            order: app
+                .nm
+                .picked
+                .iter()
+                .position(|x| *x == p.id)
+                .map_or(0, |i| i as i32 + 1),
+        })
+        .collect();
+    let picked_names: Vec<String> = app
+        .nm
+        .picked
+        .iter()
+        .filter_map(|id| players.iter().find(|p| p.id == *id).map(|p| p.name.clone()))
+        .collect();
+    if app.nm.first >= app.nm.picked.len() {
+        app.nm.first = 0;
+    }
+    ui.set_nm_players(ModelRc::new(VecModel::from(rows)));
+    ui.set_nm_picked_count(app.nm.picked.len() as i32);
+    ui.set_nm_picked_names(strings_model(picked_names));
+    ui.set_nm_start_index(match app.nm.start {
+        301 => 0,
+        701 => 2,
+        _ => 1,
+    });
+    ui.set_nm_legs(i32::from(app.nm.legs));
+    ui.set_nm_sets(i32::from(app.nm.sets));
+    ui.set_nm_first(app.nm.first as i32);
+    ui.set_nm_more_open(app.nm.more_open);
+}
+
+pub fn toggle_pick(ui: &AppWindow, app: &mut App, id: &str) {
+    let Some(id) = parse_id(id) else { return };
+    if let Some(pos) = app.nm.picked.iter().position(|p| *p == id) {
+        app.nm.picked.remove(pos);
+        ui.set_nm_message(SharedString::new());
+    } else if app.nm.picked.len() >= 8 {
+        ui.set_nm_message(ui.global::<Strings>().get_max_players());
+    } else {
+        app.nm.picked.push(id);
+        ui.set_nm_message(SharedString::new());
+    }
+    refresh_new_match(ui, app);
+}
+
+/// Creates a human player. Returns the new ID or a message to show.
+pub fn create_player(ui: &AppWindow, app: &mut App, name: &str) -> Result<PlayerId, SharedString> {
+    let s = ui.global::<Strings>();
+    let name = normalize_name(name).map_err(|_| s.get_name_invalid())?;
+    let id = PlayerId(uuid::Uuid::now_v7().as_u128());
+    let rec = PlayerRecord {
+        id,
+        name,
+        kind: PlayerKind::Human,
+        created: now(),
+        archived: false,
+    };
+    app.store
+        .add_player(&rec)
+        .map_err(|e| store_message(ui, &e))?;
+    Ok(id)
+}
+
+fn store_message(ui: &AppWindow, e: &anyhow::Error) -> SharedString {
+    let s = ui.global::<Strings>();
+    match e.downcast_ref::<StoreError>() {
+        Some(StoreError::DuplicateName(_)) => s.get_name_taken(),
+        Some(StoreError::InvalidName) => s.get_name_invalid(),
+        _ => ss(format!("{e:#}")),
+    }
+}
+
+pub fn nm_add_player(ui: &AppWindow, app: &mut App, name: &str) -> bool {
+    match create_player(ui, app, name) {
+        Ok(id) => {
+            if app.nm.picked.len() < 8 {
+                app.nm.picked.push(id);
+            }
+            ui.set_nm_message(SharedString::new());
+            refresh_new_match(ui, app);
+            true
+        }
+        Err(msg) => {
+            ui.set_nm_message(msg);
+            false
+        }
+    }
+}
+
+fn config_from(app: &App, setup: &Setup) -> Option<MatchConfig> {
+    let players: Vec<PlayerEntry> = setup
+        .players
+        .iter()
+        .filter_map(|id| app.store.player(*id).ok().flatten())
+        .map(|p| PlayerEntry {
+            id: p.id,
+            name: p.name,
+            kind: p.kind,
+        })
+        .collect();
+    if players.is_empty() || players.len() != setup.players.len() {
+        return None;
+    }
+    Some(MatchConfig {
+        game: Game::X01 { start: setup.start },
+        first_player: setup.first_player.min(players.len() - 1),
+        players,
+        format: MatchFormat {
+            legs_to_win: setup.legs_to_win.max(1),
+            sets_to_win: setup.sets_to_win.filter(|&s| s > 0),
+        },
+    })
+}
+
+pub fn nm_start(ui: &AppWindow, app: &mut App) {
+    let setup = Setup {
+        players: app.nm.picked.clone(),
+        start: app.nm.start,
+        legs_to_win: app.nm.legs,
+        sets_to_win: (app.nm.sets > 0).then_some(app.nm.sets),
+        first_player: app.nm.first,
+    };
+    if setup.players.is_empty() {
+        ui.set_nm_message(ui.global::<Strings>().get_pick_a_player());
+        return;
+    }
+    start_match(ui, app, setup);
+}
+
+pub fn start_match(ui: &AppWindow, app: &mut App, setup: Setup) {
+    let Some(config) = config_from(app, &setup) else {
+        open_new_match(ui, app);
+        return;
+    };
+    app.prefs.last_setup = Some(setup);
+    save_prefs(app);
+    match Session::start(&app.store, &mut app.src, config) {
+        Ok(s) => {
+            app.session = Some(s);
+            enter_game(ui, app);
+        }
+        Err(e) => {
+            ui.set_nm_message(ss(format!(
+                "{}  ({e})",
+                ui.global::<Strings>().get_save_failed()
+            )));
+            refresh_new_match(ui, app);
+            ui.set_screen(Screen::NewMatch);
+        }
+    }
+}
+
+pub fn play_again(ui: &AppWindow, app: &mut App) {
+    match app
+        .prefs
+        .last_setup
+        .clone()
+        .and_then(|s| valid_setup(app, s))
+    {
+        Some(setup) => start_match(ui, app, setup),
+        None => open_new_match(ui, app),
+    }
+}
+
+pub fn continue_match(ui: &AppWindow, app: &mut App) {
+    let Some(id) = app.store.unfinished_match().ok().flatten() else {
+        show_home(ui, app);
+        return;
+    };
+    let resumed = app
+        .store
+        .match_events(id)
+        .map_err(|e| e.to_string())
+        .and_then(|ev| Session::resume(&ev).map_err(|e| e.to_string()));
+    match resumed {
+        Ok(s) => {
+            app.session = Some(s);
+            enter_game(ui, app);
+        }
+        Err(e) => {
+            eprintln!("rusty-darts: could not resume match {id}: {e}");
+            show_home(ui, app);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Game
+
+pub fn enter_game(ui: &AppWindow, app: &mut App) {
+    app.typed.clear();
+    app.flow = None;
+    app.stats_open = false;
+    app.banner_token += 1;
+    ui.set_banner(BannerData::default());
+    ui.set_flash_player(-1);
+    ui.set_question(QuestionData::default());
+    ui.set_stats_open(false);
+    ui.set_shortcuts_open(false);
+    ui.set_leave_open(false);
+    set_strip(ui, StripKind::Idle, 0);
+    // Replace the model so panels start at their level without animating.
+    app.panels = Rc::new(VecModel::default());
+    ui.set_panels(ModelRc::from(app.panels.clone()));
+    refresh_game(ui, app, Anim::Instant);
+    let won = app
+        .session
+        .as_ref()
+        .is_some_and(|s| s.state().winner().is_some());
+    if won {
+        show_summary(ui, app);
+    } else {
+        ui.set_screen(Screen::Game);
+    }
+}
+
+pub fn set_strip(ui: &AppWindow, kind: StripKind, value: i32) {
+    ui.set_strip(StripData {
+        kind,
+        value,
+        digits: SharedString::new(),
+    });
+}
+
+fn panel_data(p: &view::PanelView, slot: usize) -> PanelData {
+    PanelData {
+        index: p.index as i32,
+        name: ss(&p.name),
+        remaining: i32::from(p.remaining),
+        level: p.level,
+        active: p.active,
+        slot: slot as i32,
+        route: strings_model(p.route.targets.clone()),
+        leaves: p.route.leaves.map_or(-1, i32::from),
+        average: ss(&p.average),
+        leg_average: ss(&p.leg_average),
+        has_last: p.last.is_some(),
+        last: p.last.map_or(0, i32::from),
+        last_bust: p.last_bust,
+        legs: i32::from(p.legs),
+        sets: i32::from(p.sets),
+        darts: p.darts_in_leg as i32,
+        edge_fill: ss(&p.edge.fill),
+        edge_line: ss(&p.edge.line),
+    }
+}
+
+pub fn refresh_game(ui: &AppWindow, app: &mut App, anim: Anim) {
+    let Some(session) = &app.session else { return };
+    let state = session.state();
+    let v = game_view(state);
+    let reduced = app.prefs.reduced_motion;
+    let ms = match anim {
+        _ if reduced => 0,
+        Anim::Instant => 0,
+        Anim::Rise => motion::RISE,
+        Anim::Fall => motion::FALL,
+    };
+    ui.set_level_duration(ms);
+    let n = v.panels.len();
+    let focus = v.active.or(state.winner()).unwrap_or(0);
+    let rows: Vec<PanelData> = v
+        .panels
+        .iter()
+        .map(|p| panel_data(p, (p.index + n - focus) % n))
+        .collect();
+    if app.panels.row_count() == rows.len() {
+        for (i, r) in rows.into_iter().enumerate() {
+            app.panels.set_row_data(i, r);
+        }
+    } else {
+        app.panels.set_vec(rows);
+    }
+    ui.set_uses_sets(v.uses_sets);
+    if app.stats_open {
+        ui.set_stat_rows(stat_rows(app));
+    }
+}
+
+fn stat_rows(app: &App) -> ModelRc<StatRow> {
+    let Some(session) = &app.session else {
+        return ModelRc::default();
+    };
+    let st = session.state();
+    let rows: Vec<StatRow> = st
+        .config()
+        .players
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let t = PlayerTotals::from_match(st, i);
+            let live = LiveStats::of(st, i);
+            StatRow {
+                name: ss(&p.name),
+                average: ss(average_text(t.three_dart_average())),
+                leg_average: ss(average_text(live.leg_average)),
+                first9: ss(average_text(t.first9_average())),
+                checkout: ss(t.checkout_percentage().to_string()),
+                highest: ss(t
+                    .highest_checkout
+                    .map_or_else(|| "—".into(), |c| c.to_string())),
+                s180: t.scores_180 as i32,
+                legs: i32::from(st.legs_won_in_set()[i]),
+                sets: i32::from(st.sets_won()[i]),
+                darts: live.leg_darts as i32,
+            }
+        })
+        .collect();
+    ModelRc::new(VecModel::from(rows))
+}
+
+fn key_is(text: &str, key: slint::platform::Key) -> bool {
+    text == SharedString::from(key).as_str()
+}
+
+/// Handles a key on the game screen. Returns true when it was used.
+pub fn game_key(ui: &AppWindow, shared: &Shared, text: &str) -> bool {
+    use slint::platform::Key;
+    let mut app = shared.borrow_mut();
+    let app = &mut *app;
+    let esc = key_is(text, Key::Escape);
+    if ui.get_leave_open() {
+        if esc {
+            ui.set_leave_open(false);
+            return true;
+        }
+        return false;
+    }
+    if ui.get_shortcuts_open() {
+        if esc || text == "?" {
+            ui.set_shortcuts_open(false);
+        }
+        return true;
+    }
+    if app.flow.is_some() {
+        if esc {
+            app.flow = None;
+            ui.set_question(QuestionData::default());
+            set_strip(ui, StripKind::Idle, 0);
+            return true;
+        }
+        if let Some(d) = text.chars().next().and_then(|c| c.to_digit(10)) {
+            answer(ui, shared_clone(shared), app, d as u8);
+        }
+        return true;
+    }
+    let match_over = app
+        .session
+        .as_ref()
+        .is_none_or(|s| s.state().current_player().is_none());
+    if let Some(c) = text
+        .chars()
+        .next()
+        .filter(|c| c.is_ascii_digit() && text.len() == 1)
+    {
+        if match_over {
+            set_strip(ui, StripKind::MatchWon, 0);
+            return true;
+        }
+        app.typed.push(c);
+        show_typed(ui, app);
+        return true;
+    }
+    if key_is(text, Key::Backspace) {
+        app.typed.backspace();
+        if app.typed.is_empty() {
+            set_strip(ui, StripKind::Idle, 0);
+        } else {
+            show_typed(ui, app);
+        }
+        return true;
+    }
+    if text == "\n" || text == "\r" {
+        if let Some(total) = app.typed.take() {
+            enter(ui, shared_clone(shared), app, Entry::Total(total));
+        }
+        return true;
+    }
+    match text {
+        "u" | "U" => {
+            app.typed.clear();
+            undo(ui, app);
+            true
+        }
+        "b" | "B" => {
+            if !match_over {
+                app.typed.clear();
+                enter(ui, shared_clone(shared), app, Entry::Bust);
+            }
+            true
+        }
+        "s" | "S" => {
+            app.stats_open = !app.stats_open;
+            if app.stats_open {
+                ui.set_stat_rows(stat_rows(app));
+            }
+            ui.set_stats_open(app.stats_open);
+            true
+        }
+        "f" | "F" => {
+            let w = ui.window();
+            w.set_fullscreen(!w.is_fullscreen());
+            true
+        }
+        "m" | "M" => {
+            set_strip(ui, StripKind::VoiceLater, 0);
+            true
+        }
+        "?" => {
+            ui.set_shortcuts_open(true);
+            true
+        }
+        _ if esc => {
+            if !app.typed.is_empty() {
+                app.typed.clear();
+                set_strip(ui, StripKind::Idle, 0);
+            } else if app.stats_open {
+                app.stats_open = false;
+                ui.set_stats_open(false);
+            } else {
+                ui.set_leave_open(true);
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+// The shared handle is only needed to schedule timers.
+fn shared_clone(shared: &Shared) -> Shared {
+    shared.clone()
+}
+
+fn show_typed(ui: &AppWindow, app: &App) {
+    ui.set_strip(StripData {
+        kind: StripKind::Typing,
+        value: 0,
+        digits: ss(app.typed.as_str()),
+    });
+}
+
+fn enter(ui: &AppWindow, shared: Shared, app: &mut App, entry: Entry) {
+    let Some(session) = &app.session else { return };
+    let st = session.state();
+    let Some(player) = st.current_player() else {
+        set_strip(ui, StripKind::MatchWon, 0);
+        return;
+    };
+    let remaining = st.remaining(player);
+    let (flow, step) = VisitFlow::begin(
+        player,
+        remaining,
+        entry,
+        InputSource::Keyboard,
+        app.prefs.double_prompts,
+    );
+    app.flow = flow;
+    handle_step(ui, shared, app, step);
+}
+
+pub fn answer(ui: &AppWindow, shared: Shared, app: &mut App, choice: u8) {
+    let Some(flow) = app.flow.as_mut() else {
+        return;
+    };
+    let step = flow.answer(choice);
+    handle_step(ui, shared, app, step);
+}
+
+fn handle_step(ui: &AppWindow, shared: Shared, app: &mut App, step: Step) {
+    match step {
+        Step::Refuse(r) => {
+            app.flow = None;
+            ui.set_question(QuestionData::default());
+            let (kind, n) = match r {
+                Refusal::TooHigh(n) => (StripKind::TooHigh, n),
+                Refusal::Impossible(n) => (StripKind::Impossible, n),
+                Refusal::NoCheckout(n) => (StripKind::NoCheckout, n),
+            };
+            set_strip(ui, kind, i32::from(n));
+        }
+        Step::Ask(q) => {
+            let (kind, r) = match &q {
+                Question::CheckoutDart(r) => (QuestionKind::CheckoutDart, r.clone()),
+                Question::DartsAtDouble(r) => (QuestionKind::DartsAtDouble, r.clone()),
+            };
+            ui.set_question(QuestionData {
+                kind,
+                first: i32::from(*r.start()),
+                last: i32::from(*r.end()),
+            });
+        }
+        Step::Record(visit) => {
+            app.flow = None;
+            ui.set_question(QuestionData::default());
+            record(ui, shared, app, visit);
+        }
+    }
+}
+
+fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::event::Visit) {
+    let Some(session) = app.session.as_mut() else {
+        return;
+    };
+    let legs_before = session.state().legs().len();
+    let sets_before: u32 = session
+        .state()
+        .sets_won()
+        .iter()
+        .map(|&s| u32::from(s))
+        .sum();
+    let player = visit.player;
+    let bust = visit.bust;
+    let points = visit.points;
+    match session.record(&app.store, &mut app.src, visit) {
+        Ok(()) => {}
+        Err(SessionError::Storage(e)) => {
+            eprintln!("rusty-darts: could not store visit: {e:#}");
+            set_strip(ui, StripKind::SaveFailed, 0);
+            return;
+        }
+        Err(SessionError::Rule(e)) => {
+            eprintln!("rusty-darts: visit refused: {e}");
+            set_strip(ui, StripKind::Impossible, i32::from(points.unwrap_or(0)));
+            return;
+        }
+    }
+    let st = session.state();
+    let leg_won = st.legs().len() > legs_before || st.winner().is_some();
+    let sets_after: u32 = st.sets_won().iter().map(|&s| u32::from(s)).sum();
+    let match_won = st.winner().is_some();
+    let name = st.config().players[player].name.clone();
+    // The statistics overlay closes by itself on the next visit.
+    app.stats_open = false;
+    ui.set_stats_open(false);
+    if bust {
+        set_strip(ui, StripKind::RecordedBust, 0);
+    } else {
+        set_strip(ui, StripKind::Recorded, i32::from(points.unwrap_or(0)));
+    }
+    if leg_won {
+        let kind = if match_won {
+            BannerKind::Match
+        } else if sets_after > sets_before {
+            BannerKind::Set
+        } else {
+            BannerKind::Leg
+        };
+        leg_won_motion(ui, shared, app, player, &name, kind);
+        return;
+    }
+    if bust {
+        refresh_game(ui, app, Anim::Instant);
+        show_banner(
+            ui,
+            &shared,
+            app,
+            BannerKind::Bust,
+            player,
+            &name,
+            motion::BANNER,
+        );
+        if !app.prefs.reduced_motion {
+            ui.set_level_duration(motion::BUST_UP as i64);
+            ui.set_flash_player(player as i32);
+            let weak = ui.as_weak();
+            let freeze = app.freeze;
+            if !freeze {
+                slint::Timer::single_shot(Duration::from_millis(motion::BUST_UP), move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_flash_player(-1);
+                    }
+                });
+            }
+        }
+        return;
+    }
+    refresh_game(ui, app, Anim::Rise);
+    if points == Some(180) {
+        show_banner(
+            ui,
+            &shared,
+            app,
+            BannerKind::TonEighty,
+            player,
+            &name,
+            motion::TON_80,
+        );
+    } else {
+        app.banner_token += 1;
+        ui.set_banner(BannerData::default());
+    }
+}
+
+fn show_banner(
+    ui: &AppWindow,
+    shared: &Shared,
+    app: &mut App,
+    kind: BannerKind,
+    player: usize,
+    name: &str,
+    ms: u64,
+) {
+    app.banner_token += 1;
+    let token = app.banner_token;
+    ui.set_banner(BannerData {
+        kind,
+        player: player as i32,
+        name: ss(name),
+    });
+    if app.freeze {
+        return;
+    }
+    let weak = ui.as_weak();
+    let shared = shared.clone();
+    slint::Timer::single_shot(Duration::from_millis(ms), move || {
+        let (Some(ui), Ok(app)) = (weak.upgrade(), shared.try_borrow()) else {
+            return;
+        };
+        if app.banner_token == token {
+            ui.set_banner(BannerData::default());
+        }
+    });
+}
+
+fn leg_won_motion(
+    ui: &AppWindow,
+    shared: Shared,
+    app: &mut App,
+    player: usize,
+    name: &str,
+    kind: BannerKind,
+) {
+    let reduced = app.prefs.reduced_motion;
+    let hold = if reduced {
+        motion::BANNER
+    } else {
+        motion::LEG_HOLD
+    };
+    // Rust fills the winner's panel, holds, then falls away to bare steel.
+    refresh_game(ui, app, Anim::Rise);
+    if !reduced {
+        ui.set_flash_player(player as i32);
+    }
+    let hold_total = if kind == BannerKind::Match {
+        motion::MATCH_TO_SUMMARY
+    } else {
+        hold + motion::RISE as u64
+    };
+    show_banner(ui, &shared, app, kind, player, name, hold_total);
+    if app.freeze {
+        return;
+    }
+    let token = app.banner_token;
+    let weak = ui.as_weak();
+    let shared2 = shared.clone();
+    slint::Timer::single_shot(Duration::from_millis(hold), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        ui.set_level_duration(if reduced { 0 } else { motion::RISE });
+        ui.set_flash_player(-1);
+        let _ = &shared2;
+    });
+    if kind == BannerKind::Match {
+        let weak = ui.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(motion::MATCH_TO_SUMMARY), move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let Ok(mut app) = shared.try_borrow_mut() else {
+                return;
+            };
+            let still_won = app
+                .session
+                .as_ref()
+                .is_some_and(|s| s.state().winner().is_some());
+            if still_won && app.banner_token == token && ui.get_screen() == Screen::Game {
+                show_summary(&ui, &mut app);
+            }
+        });
+    }
+}
+
+pub fn undo(ui: &AppWindow, app: &mut App) {
+    let Some(session) = app.session.as_mut() else {
+        return;
+    };
+    match session.undo(&app.store, &mut app.src) {
+        Ok(0) => set_strip(ui, StripKind::NothingToUndo, 0),
+        Ok(_) => {
+            app.banner_token += 1;
+            ui.set_banner(BannerData::default());
+            ui.set_flash_player(-1);
+            set_strip(ui, StripKind::Undone, 0);
+            if ui.get_screen() == Screen::Summary {
+                ui.set_screen(Screen::Game);
+            }
+            refresh_game(ui, app, Anim::Fall);
+        }
+        Err(e) => {
+            eprintln!("rusty-darts: undo failed: {e}");
+            set_strip(ui, StripKind::SaveFailed, 0);
+        }
+    }
+}
+
+pub fn leave(ui: &AppWindow, app: &mut App, abandon: bool) {
+    ui.set_leave_open(false);
+    if abandon && let Some(s) = app.session.as_mut() {
+        let end = if s.state().winner().is_some() {
+            MatchEnd::Completed
+        } else {
+            MatchEnd::Abandoned
+        };
+        if let Err(e) = s.end(&app.store, &mut app.src, end) {
+            eprintln!("rusty-darts: could not close match: {e}");
+        }
+    }
+    show_home(ui, app);
+}
+
+// ---------------------------------------------------------------------------
+// Summary
+
+pub fn show_summary(ui: &AppWindow, app: &mut App) {
+    let Some(session) = &app.session else { return };
+    let st = session.state();
+    let v = summary_view(st);
+    let result = if v.uses_sets {
+        v.players
+            .iter()
+            .map(|p| p.sets_won.to_string())
+            .collect::<Vec<_>>()
+    } else {
+        v.players
+            .iter()
+            .map(|p| p.legs_won.to_string())
+            .collect::<Vec<_>>()
+    }
+    .join("–");
+    ui.set_sum_winner(ss(v.winner.clone().unwrap_or_default()));
+    ui.set_sum_result(ss(result));
+    ui.set_sum_uses_sets(v.uses_sets);
+    ui.set_sum_can_undo(st.closed().is_none() && !st.undo_targets().is_empty());
+    let players: Vec<SummaryPlayerData> = v
+        .players
+        .iter()
+        .map(|p| SummaryPlayerData {
+            name: ss(&p.name),
+            won: p.won,
+            legs: p.legs_won as i32,
+            sets: i32::from(p.sets_won),
+            average: ss(&p.average),
+            first9: ss(&p.first9),
+            checkout: ss(&p.checkout),
+            highest: ss(&p.highest_checkout),
+            s180: p.scores_180 as i32,
+        })
+        .collect();
+    let legs: Vec<SummaryLegData> = v
+        .legs
+        .iter()
+        .map(|l| SummaryLegData {
+            number: i32::from(l.number),
+            winner: ss(l.winner.clone().unwrap_or_default()),
+            darts: l.winner_darts.unwrap_or(0) as i32,
+            checkout: l.checkout.map_or(0, i32::from),
+            averages: ss(l.averages.join(" · ")),
+        })
+        .collect();
+    ui.set_sum_players(ModelRc::new(VecModel::from(players)));
+    ui.set_sum_legs(ModelRc::new(VecModel::from(legs)));
+    ui.set_screen(Screen::Summary);
+}
+
+/// Closes a won match as completed (leaving the summary).
+fn close_completed(app: &mut App) {
+    if let Some(s) = app.session.as_mut()
+        && s.state().winner().is_some()
+        && s.state().closed().is_none()
+        && let Err(e) = s.end(&app.store, &mut app.src, MatchEnd::Completed)
+    {
+        eprintln!("rusty-darts: could not close match: {e}");
+    }
+}
+
+pub fn summary_done(ui: &AppWindow, app: &mut App) {
+    close_completed(app);
+    show_home(ui, app);
+}
+
+pub fn summary_play_again(ui: &AppWindow, app: &mut App) {
+    close_completed(app);
+    let setup = app.session.as_ref().map(|s| {
+        let c = s.state().config();
+        Setup {
+            players: c.players.iter().map(|p| p.id).collect(),
+            start: s.state().start_score(),
+            legs_to_win: c.format.legs_to_win,
+            sets_to_win: c.format.sets_to_win,
+            first_player: c.first_player,
+        }
+    });
+    app.session = None;
+    match setup {
+        Some(setup) => start_match(ui, app, setup),
+        None => show_home(ui, app),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Players
+
+pub fn show_players(ui: &AppWindow, app: &mut App) {
+    app.pl.editing = None;
+    ui.set_pl_message(SharedString::new());
+    refresh_players(ui, app);
+    ui.set_screen(Screen::Players);
+}
+
+pub fn refresh_players(ui: &AppWindow, app: &mut App) {
+    let rows: Vec<PlayerRow> = app
+        .store
+        .players(app.pl.show_archived)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| matches!(p.kind, PlayerKind::Human))
+        .map(|p| PlayerRow {
+            id: id_str(p.id),
+            name: ss(&p.name),
+            archived: p.archived,
+        })
+        .collect();
+    ui.set_pl_rows(ModelRc::new(VecModel::from(rows)));
+    ui.set_pl_show_archived(app.pl.show_archived);
+    ui.set_pl_editing_id(app.pl.editing.map(id_str).unwrap_or_default());
+}
+
+pub fn pl_add(ui: &AppWindow, app: &mut App, name: &str) -> bool {
+    match create_player(ui, app, name) {
+        Ok(_) => {
+            ui.set_pl_message(SharedString::new());
+            refresh_players(ui, app);
+            true
+        }
+        Err(msg) => {
+            ui.set_pl_message(msg);
+            false
+        }
+    }
+}
+
+pub fn pl_rename(ui: &AppWindow, app: &mut App, id: &str, name: &str) -> bool {
+    let Some(id) = parse_id(id) else { return false };
+    let s = ui.global::<Strings>();
+    let result = normalize_name(name)
+        .map_err(|_| s.get_name_invalid())
+        .and_then(|n| {
+            app.store
+                .rename_player(id, &n)
+                .map_err(|e| store_message(ui, &e))
+        });
+    match result {
+        Ok(()) => {
+            app.pl.editing = None;
+            ui.set_pl_message(SharedString::new());
+            refresh_players(ui, app);
+            true
+        }
+        Err(msg) => {
+            ui.set_pl_message(msg);
+            false
+        }
+    }
+}
+
+pub fn pl_set_archived(ui: &AppWindow, app: &mut App, id: &str, archived: bool) {
+    let Some(id) = parse_id(id) else { return };
+    match app.store.set_player_archived(id, archived) {
+        Ok(()) => ui.set_pl_message(SharedString::new()),
+        Err(e) => ui.set_pl_message(store_message(ui, &e)),
+    }
+    app.nm.picked.retain(|p| *p != id || !archived);
+    refresh_players(ui, app);
+}
+
+// ---------------------------------------------------------------------------
+// Wiring
+
+pub fn layout_data(width: f32, height: f32, players: i32) -> LayoutData {
+    let l = game_layout(width, height, players.max(1) as usize);
+    LayoutData {
+        arrangement: match l.arrangement {
+            Arrangement::Single => 0,
+            Arrangement::Duo => 1,
+            Arrangement::Column => 2,
+            Arrangement::Stacked => 3,
+        },
+        active_share: l.active_share,
+        strip_height: l.strip_height,
+        active_score: l.active_score,
+        other_score: l.other_score,
+        route: l.route,
+        name: l.name,
+        small: l.small,
+        show_averages: l.show_averages,
+        show_last: l.show_last,
+        show_legs: l.show_legs,
+    }
+}
+
+macro_rules! on {
+    ($ui:expr, $shared:expr, $setter:ident, |$u:ident, $a:ident $(, $arg:ident)*| $body:expr) => {{
+        let weak = $ui.as_weak();
+        let shared = $shared.clone();
+        $ui.$setter(move |$($arg),*| {
+            let $u = weak.unwrap();
+            let mut guard = shared.borrow_mut();
+            let $a: &mut App = &mut guard;
+            $body
+        });
+    }};
+}
+
+pub fn wire(ui: &AppWindow, shared: &Shared) {
+    ui.on_compute_layout(layout_data);
+
+    on!(ui, shared, on_system_dark_changed, |ui, app, dark| {
+        if !app.scheme_overridden {
+            app.system_dark = dark;
+            apply_theme(&ui, app);
+        }
+    });
+
+    on!(ui, shared, on_go_home, |ui, app| show_home(&ui, app));
+    on!(ui, shared, on_new_match, |ui, app| open_new_match(&ui, app));
+    on!(ui, shared, on_play_again, |ui, app| play_again(&ui, app));
+    on!(ui, shared, on_continue_match, |ui, app| continue_match(
+        &ui, app
+    ));
+    on!(ui, shared, on_open_players, |ui, app| show_players(
+        &ui, app
+    ));
+    on!(ui, shared, on_open_settings, |ui, _app| ui
+        .set_screen(Screen::Settings));
+    on!(ui, shared, on_open_statistics, |ui, _app| ui
+        .set_screen(Screen::Statistics));
+
+    on!(ui, shared, on_nm_toggle_player, |ui, app, id| toggle_pick(
+        &ui, app, &id
+    ));
+    on!(ui, shared, on_nm_add_player, |ui, app, name| nm_add_player(
+        &ui, app, &name
+    ));
+    on!(ui, shared, on_nm_name_edited, |ui, _app, _t| ui
+        .set_nm_message(SharedString::new()));
+    on!(ui, shared, on_nm_set_start, |ui, app, i| {
+        app.nm.start = [301, 501, 701][i.clamp(0, 2) as usize];
+        refresh_new_match(&ui, app);
+    });
+    on!(ui, shared, on_nm_set_legs, |ui, app, v| {
+        app.nm.legs = v.clamp(1, 21) as u8;
+        refresh_new_match(&ui, app);
+    });
+    on!(ui, shared, on_nm_set_sets, |ui, app, v| {
+        app.nm.sets = v.clamp(0, 13) as u8;
+        refresh_new_match(&ui, app);
+    });
+    on!(ui, shared, on_nm_set_first, |ui, app, i| {
+        app.nm.first = i.max(0) as usize;
+        refresh_new_match(&ui, app);
+    });
+    on!(ui, shared, on_nm_toggle_more, |ui, app| {
+        app.nm.more_open = !app.nm.more_open;
+        refresh_new_match(&ui, app);
+    });
+    on!(ui, shared, on_nm_start, |ui, app| nm_start(&ui, app));
+    on!(ui, shared, on_set_double_prompts, |ui, app, v| {
+        app.prefs.double_prompts = v;
+        save_prefs(app);
+        ui.set_double_prompts(v);
+    });
+
+    {
+        let weak = ui.as_weak();
+        let shared2 = shared.clone();
+        ui.on_game_key(move |k| {
+            let ui = weak.unwrap();
+            game_key(&ui, &shared2, &k)
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let shared2 = shared.clone();
+        ui.on_game_answer(move |v| {
+            let ui = weak.unwrap();
+            let mut app = shared2.borrow_mut();
+            answer(&ui, shared2.clone(), &mut app, v.clamp(0, 9) as u8);
+        });
+    }
+    on!(ui, shared, on_leave_keep, |ui, _app| ui
+        .set_leave_open(false));
+    on!(ui, shared, on_leave_save, |ui, app| leave(&ui, app, false));
+    on!(ui, shared, on_leave_abandon, |ui, app| leave(
+        &ui, app, true
+    ));
+    on!(ui, shared, on_close_shortcuts, |ui, _app| ui
+        .set_shortcuts_open(false));
+
+    on!(ui, shared, on_sum_done, |ui, app| summary_done(&ui, app));
+    on!(ui, shared, on_sum_play_again, |ui, app| summary_play_again(
+        &ui, app
+    ));
+    on!(ui, shared, on_sum_undo, |ui, app| undo(&ui, app));
+
+    on!(ui, shared, on_pl_add, |ui, app, name| pl_add(
+        &ui, app, &name
+    ));
+    on!(ui, shared, on_pl_name_edited, |ui, _app, _t| ui
+        .set_pl_message(SharedString::new()));
+    on!(ui, shared, on_pl_start_rename, |ui, app, id| {
+        app.pl.editing = parse_id(&id);
+        ui.set_pl_message(SharedString::new());
+        refresh_players(&ui, app);
+    });
+    on!(ui, shared, on_pl_rename, |ui, app, id, name| pl_rename(
+        &ui, app, &id, &name
+    ));
+    on!(ui, shared, on_pl_cancel_rename, |ui, app| {
+        app.pl.editing = None;
+        ui.set_pl_message(SharedString::new());
+        refresh_players(&ui, app);
+    });
+    on!(ui, shared, on_pl_set_archived, |ui, app, id, a| {
+        pl_set_archived(&ui, app, &id, a)
+    });
+    on!(ui, shared, on_pl_set_show_archived, |ui, app, v| {
+        app.pl.show_archived = v;
+        refresh_players(&ui, app);
+    });
+
+    on!(ui, shared, on_set_theme, |ui, app, i| {
+        app.prefs.theme = ThemeMode::from_index(i);
+        save_prefs(app);
+        apply_theme(&ui, app);
+    });
+    on!(ui, shared, on_set_reduced_motion, |ui, app, v| {
+        app.prefs.reduced_motion = v;
+        save_prefs(app);
+        apply_theme(&ui, app);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn civil_dates() {
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(-1), (1969, 12, 31));
+        // 2026-12-23
+        assert_eq!(civil_from_days(20_810), (2026, 12, 23));
+        // Leap day 2024-02-29
+        assert_eq!(civil_from_days(19_782), (2024, 2, 29));
+    }
+}

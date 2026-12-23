@@ -1,0 +1,182 @@
+// Every user-visible string of the app, in one place, so another language
+// can be added later. Sentence case. Wording per DESIGN.md "Wording".
+// Dart notation (T20, D16, BULL) and numbers come from Rust as data.
+
+export global Strings {
+    out property <string> app-title: "Rusty Darts";
+
+    // Navigation
+    out property <string> back: "Back";
+    out property <string> home: "Home";
+    out property <string> players: "Players";
+    out property <string> statistics: "Statistics";
+    out property <string> settings: "Settings";
+    out property <string> about: "About";
+
+    // Home
+    out property <string> continue-match: "Continue match";
+    out property <string> play-again: "Play again";
+    out property <string> new-match: "New match";
+    out property <string> recent-matches: "Recent matches";
+    out property <string> no-matches: "No matches yet. Play one and your average shows up here.";
+    out property <string> not-finished: "Not finished";
+    out property <string> abandoned: "Stopped";
+    public pure function vs(a: string, b: string) -> string { a + " vs " + b }
+    public pure function won-by(name: string) -> string { name + " won" }
+    public pure function in-progress(names: string) -> string { names }
+
+    // New match
+    out property <string> new-match-title: "New match";
+    out property <string> players-section: "Players";
+    out property <string> players-hint: "Pick 1 to 8 players. They throw in the order you pick them.";
+    out property <string> no-players: "No players yet. Add one below.";
+    out property <string> add-player: "Add player";
+    out property <string> name-placeholder: "Name";
+    out property <string> game-section: "Game";
+    out property <string> legs-to-win: "Legs to win";
+    out property <string> legs-to-win-set: "Legs to win a set";
+    out property <string> more-options: "More options";
+    out property <string> fewer-options: "Fewer options";
+    out property <string> sets: "Sets";
+    out property <string> sets-off: "Off";
+    out property <string> sets-to-win: "Sets to win";
+    out property <string> first-player: "Throws first";
+    out property <string> double-prompts: "Ask about darts at a double";
+    out property <string> double-prompts-hint: "Needed for checkout %. Turn it off to answer fewer questions.";
+    out property <string> start-match: "Start match";
+    out property <string> pick-a-player: "Pick at least one player to start.";
+    out property <string> max-players: "Eight players is the most a match can have.";
+    out property <string> name-taken: "Another player already has that name.";
+    out property <string> name-invalid: "A name needs 1 to 40 characters.";
+
+    // Game screen
+    public pure function legs-count(n: int) -> string { "legs " + n }
+    public pure function sets-count(n: int) -> string { "sets " + n }
+    public pure function last-visit(n: int) -> string { "last " + n }
+    out property <string> last-bust: "last bust";
+    public pure function average(a: string) -> string { "average " + a }
+    public pure function leaves(n: int) -> string { "leaves " + n }
+    out property <string> bust: "Bust";
+    public pure function leg-to(name: string) -> string { "Leg to " + name }
+    public pure function set-to(name: string) -> string { "Set to " + name }
+    public pure function match-to(name: string) -> string { name + " wins the match" }
+    out property <string> score-180: "180";
+
+    // Voice strip
+    out property <string> voice-off: "Voice off";
+    out property <string> voice-later: "Voice input comes in a later version. Type scores and press Enter.";
+    out property <string> type-score: "Type a score and press Enter";
+    public pure function typed(digits: string) -> string { digits }
+    public pure function recorded(n: int) -> string { "Recorded " + n }
+    out property <string> recorded-bust: "Recorded bust";
+    out property <string> press-undo: "Press U to undo";
+    public pure function too-high(n: int) -> string { n + " is more than three darts can score. Type it again." }
+    public pure function impossible(n: int) -> string { n + " can't be scored with three darts. Type it again." }
+    public pure function no-checkout(n: int) -> string { n + " has no checkout. Type the score again." }
+    out property <string> undone: "Last visit undone";
+    out property <string> nothing-to-undo: "Nothing to undo yet";
+    out property <string> save-failed: "Couldn't save. Nothing was recorded. Check the disk and try again.";
+    out property <string> match-won: "Match over. Press U to undo the last visit.";
+    out property <string> shortcuts-hint: "? shortcuts";
+
+    // Questions after a visit
+    out property <string> which-dart: "Which dart finished it?";
+    out property <string> darts-at-double: "How many darts were at a double?";
+    out property <string> question-hint: "Press a number, or Esc to type the score again";
+
+    // Statistics overlay (S)
+    out property <string> match-stats: "Match statistics";
+    out property <string> stat-average: "Average";
+    out property <string> stat-first9: "First 9";
+    out property <string> stat-checkout: "Checkout";
+    out property <string> stat-highest-checkout: "Highest checkout";
+    out property <string> stat-180s: "180s";
+    out property <string> stat-legs: "Legs";
+    out property <string> stat-sets: "Sets";
+    out property <string> stat-leg-average: "Leg average";
+    out property <string> stat-darts: "Darts this leg";
+    out property <string> closes-next-visit: "Closes on the next visit. Press S to close now.";
+
+    // Shortcuts (?)
+    out property <string> shortcuts: "Shortcuts";
+    out property <string> key-digits: "0–9, Enter";
+    out property <string> key-digits-do: "Type and record a total";
+    out property <string> key-backspace: "Backspace";
+    out property <string> key-backspace-do: "Delete a digit";
+    out property <string> key-u: "U";
+    out property <string> key-u-do: "Undo the last visit";
+    out property <string> key-b: "B";
+    out property <string> key-b-do: "Bust";
+    out property <string> key-m: "M";
+    out property <string> key-m-do: "Mute or unmute the microphone (later version)";
+    out property <string> key-s: "S";
+    out property <string> key-s-do: "Match statistics";
+    out property <string> key-f: "F";
+    out property <string> key-f-do: "Full screen";
+    out property <string> key-help: "?";
+    out property <string> key-help-do: "Show all shortcuts";
+    out property <string> key-esc: "Esc";
+    out property <string> key-esc-do: "Close or go back";
+    out property <string> close: "Close";
+
+    // Leaving a match
+    out property <string> leave-title: "Leave this match?";
+    out property <string> leave-body: "The match is saved. You can continue it from the home screen.";
+    out property <string> keep-playing: "Keep playing";
+    out property <string> save-and-leave: "Save and leave";
+    out property <string> abandon-match: "Abandon match";
+
+    // Summary
+    public pure function wins(name: string) -> string { name + " wins" }
+    out property <string> no-winner: "Match stopped";
+    public pure function result-legs(a: string) -> string { a }
+    out property <string> leg-by-leg: "Leg by leg";
+    public pure function leg-n(n: int) -> string { "Leg " + n }
+    public pure function darts-n(n: int) -> string { n + " darts" }
+    public pure function checkout-n(n: int) -> string { "checkout " + n }
+    out property <string> done: "Done";
+    out property <string> undo-last-visit: "Undo last visit";
+
+    // Players
+    out property <string> players-title: "Players";
+    out property <string> rename: "Rename";
+    out property <string> save-name: "Save name";
+    out property <string> cancel: "Cancel";
+    out property <string> archive: "Archive";
+    out property <string> restore: "Restore";
+    out property <string> show-archived: "Show archived players";
+    out property <string> archived: "Archived";
+    out property <string> archive-hint: "Archived players are hidden from new matches. Their statistics stay.";
+
+    // Settings
+    out property <string> settings-title: "Settings";
+    out property <string> appearance: "Appearance";
+    out property <string> theme: "Theme";
+    out property <string> theme-system: "System";
+    out property <string> theme-dark: "Dark";
+    out property <string> theme-light: "Light";
+    out property <string> reduced-motion: "Reduced motion";
+    out property <string> reduced-motion-hint: "Every change is instant. Words still appear.";
+    out property <string> game: "Game";
+    out property <string> voice: "Voice";
+    out property <string> voice-coming: "Voice input comes in a later version. Until then, type scores.";
+    out property <string> caller: "Caller";
+    out property <string> caller-coming: "The caller voice comes in a later version.";
+    out property <string> on: "On";
+    out property <string> off: "Off";
+
+    // Statistics screen
+    out property <string> stats-title: "Statistics";
+    out property <string> stats-coming: "Charts and trends come in a later version. Every match you play is saved, so your history will be there.";
+
+    // About
+    out property <string> about-title: "About Rusty Darts";
+    public pure function version(v: string) -> string { "Version " + v }
+    out property <string> about-body: "A darts scoring app that works fully offline. Microphone audio never leaves this computer.";
+    out property <string> about-fonts: "Sofia Sans and Sofia Sans Extra Condensed by Lettersoup, SIL Open Font License 1.1.";
+
+    out property <[string]> months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+    // Errors
+    out property <string> storage-error: "The database could not be opened. Matches will not be saved this session.";
+}
