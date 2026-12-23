@@ -135,7 +135,7 @@ Microphone states:
 |---|---|---|
 | Starting | hollow dot, “Starting” | “Starting voice input. Type scores meanwhile.” |
 | Listening | `verdigris` dot that reacts to microphone volume, “Listening” | “Say a score, or type it and press Enter” |
-| Caller speaking | hollow `verdigris` dot, “Caller speaking”; what the microphone hears is ignored | as Listening |
+| Caller speaking | hollow `verdigris` dot, “Caller speaking”, from the moment playback starts until it ends and for 0.4 s after; what the microphone hears is ignored | as Listening |
 | Muted | hollow dot struck through, “Muted”; the microphone is closed | “Microphone muted. Press M to turn it on.” |
 | Paused | two bars, “Paused”; only “resume” is listened for | “Voice paused. Say “resume” to go on.” |
 | No microphone | `alarm` “!”, “No microphone” | “No microphone found. Type scores, or choose one in settings.” |
@@ -157,6 +157,8 @@ Messages:
 | “Pause” / “resume” | “Voice paused. Say “resume” to go on.” / “Listening again” |
 
 Ignored background talk shows nothing, and so does speech that overlapped the caller.
+
+**The caller and the strip.** The call for a visit starts the moment the visit is recorded, together with the score's motion; it does not wait for animations. A new call cuts off the one still playing, so calls never lag behind the game. When the caller cannot play a phrase (no recording in the chosen or the default voice, or no sound device), the strip adds it as text after the message: “Caller: “60, You require 141””. A muted caller says and shows nothing. Answers to the player (“Sixty?”, “14? 40?”, “remaining”, “undo”, “pause”, “resume”) are always said; the announce settings only choose what is said after a visit.
 
 **Unsure:** the active panel shows “Did you say” and the guess at score size with a question mark, `45?`, and below it “Yes” (`1`) and “No” (`2`). `Y`/`Enter` and `N` work too. For easily confused numbers whose partner is also possible now, show both: “14 or 40?” with buttons “14” (`1`), “40” (`2`) and “Neither” (`Esc`). The user can say “yes”, “no” or the number. The score does not change until they answer; any other key closes the question and works as usual.
 
@@ -208,7 +210,7 @@ Bots are named by condition, with their average always visible:
 **Settings.** Groups: Voice, Caller, Game, Appearance. Changes apply at once, with no save button. Keyboard focus starts on the first voice setting.
 
 - **Voice:** the microphone state as in the strip, with the device in use, the technical reason after an error and “Try again”. “Mute the microphone”. A live **Test**: say a score or command and see “Heard “ton forty” (confidence 93%) after 640 ms” and what it would do in a match; nothing is recorded. **Microphone:** “System default (…)” first, then real input devices (ALSA plugin entries such as rate converters, JACK, OSS, up/downmix and the null device are left out); a chosen device that is not connected stays listed as “not connected”. **Speech model:** every model found, each with its measured results on the user's own recordings (“88.3% of totals right · 1.6% recorded wrongly · asks back 7.8% · reacts within 0.9 s”), or “Not measured. Asks back more often to be safe.”; the running one says “In use”. Below, whether the model knows every word the app listens for, or which words are missing and what is said instead.
-- **Caller:** voice with “Play sample”, volume, mute, and what is announced: scores, remaining score (always / when a checkout exists / never), busts and won legs, bot visits.
+- **Caller:** **Voice:** every installed voice pack (found in the user's voices folder each time Settings opens, so a new pack appears without a restart), each with its name, description and license, “N recordings missing; the default voice fills in” for an incomplete pack, and its own “Play sample” (plays even when the caller is muted). A chosen pack that is no longer installed shows the default (Cori, British English) as chosen. Below the list, in `alarm`: “The caller cannot play sound (…). Calls are shown as text.” and “Voices that could not be read: …”. **Volume** 25 / 50 / 75 / 100% (default 75%). “Mute the caller”. **What the caller says:** scores, remaining score (always / when a checkout exists (default) / never), busts and won legs, bot visits.
 
 ## Keyboard
 
