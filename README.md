@@ -108,6 +108,52 @@ scores, `--endpoint 0.25,0.4,0.6` (repeatable, `model` for the model's own)
 compares endpointer settings, and `--reanalyse reports/oche-1.json`
 recomputes everything from a saved report without running the recognizer.
 
+## Caller voice packs
+
+The app's voice plays pre-generated WAV files; there is no speech synthesis
+at run time. A voice pack is a folder in
+`$XDG_DATA_HOME/rusty-darts/voices/<id>/` (usually
+`~/.local/share/rusty-darts/voices/`):
+
+```
+pack.toml            name, language, author, license, version
+                     (optional: gender, description, [source])
+score/0.wav … 180.wav        "one hundred and forty"; 0 is "no score"
+remaining/2.wav … 170.wav    "you require one hundred and forty one"
+ask/0.wav … 180.wav          the confirmation question, "sixty?"
+event/ton_eighty.wav         the celebratory 180
+event/bust.wav  leg.wav  set.wav  match.wav  ("game shot, and the leg")
+event/undo.wav  repeat.wav  not_possible.wav  game_on.wav  paused.wav
+```
+
+Any folder with a `pack.toml` appears in settings without recompiling. A
+missing file is taken from the default pack (`en-gb-cori`); if that lacks it
+too, the app shows the text and carries on. The wording of every phrase is in
+`crates/caller/src/text.rs`.
+
+The two shipped packs are generated from Piper voices (licenses in
+`THIRD_PARTY.md`). Piper is a development tool; the app never runs it.
+Generating needs Python 3.12–3.14 with the `venv` module, once:
+
+```sh
+cargo xtask fetch-piper              # Piper venv (~210 MB) + both voices (~120 MB), hash-checked
+cargo xtask voice-pack --shipped     # writes en-gb-cori and en-gb-northern-male (~30 MB each)
+cargo xtask check-pack ~/.local/share/rusty-darts/voices/*   # completeness, levels, silence
+```
+
+`voice-pack` installs into the user voices folder; `--out <dir>` writes
+elsewhere. Any other Piper voice works too, given its `.onnx` (with the
+`.onnx.json` and `MODEL_CARD` beside it):
+
+```sh
+cargo xtask voice-pack --voice path/to/en_GB-foo-medium.onnx --id my-voice --name "My voice"
+```
+
+Each file is trimmed to the speech (15 ms before, 60 ms after), normalised to
+−18 dBFS speech RMS with peaks at most −1 dBFS, and written as 16-bit mono at
+the voice's native rate. To record your own voice, copy a pack, replace the
+WAVs and edit `pack.toml`.
+
 ## Development
 
 ```sh

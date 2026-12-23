@@ -169,13 +169,17 @@ fn fetch(asset: Asset, dir: &Path, from: Option<&Path>) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Streams `asset.url` to `path`, hashing on the way. A wrong hash deletes
-/// the file.
 fn download(asset: Asset, path: &Path) -> anyhow::Result<()> {
-    println!("Downloading {}", asset.url);
-    let response = ureq::get(asset.url)
+    download_verified(asset.url, asset.sha256, path)
+}
+
+/// Streams `url` to `path`, hashing on the way. A wrong hash deletes the
+/// file.
+pub fn download_verified(url: &str, sha256: &str, path: &Path) -> anyhow::Result<()> {
+    println!("Downloading {url}");
+    let response = ureq::get(url)
         .call()
-        .with_context(|| format!("downloading {}", asset.url))?;
+        .with_context(|| format!("downloading {url}"))?;
     let body = response.into_body();
     let total = body.content_length();
     let mut reader = body.into_reader();
@@ -212,12 +216,10 @@ fn download(asset: Asset, path: &Path) -> anyhow::Result<()> {
     drop(out);
     println!("\r  {} MB done          ", done >> 20);
     let hash = hex(&hasher.finalize());
-    if hash != asset.sha256 {
+    if hash != sha256 {
         fs::remove_file(&part)?;
         bail!(
-            "SHA-256 mismatch for {}: expected {}, got {hash}. The download was deleted.",
-            asset.url,
-            asset.sha256
+            "SHA-256 mismatch for {url}: expected {sha256}, got {hash}. The download was deleted."
         );
     }
     fs::rename(&part, path)?;

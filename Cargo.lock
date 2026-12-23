@@ -6506,6 +6506,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "darts-caller",
  "darts-core",
  "darts-voice",
  "hound",

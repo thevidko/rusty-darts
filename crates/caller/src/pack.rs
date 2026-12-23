@@ -14,8 +14,10 @@ pub const APP_DIR: &str = "rusty-darts";
 /// The manifest file in every pack folder.
 pub const MANIFEST: &str = "pack.toml";
 /// The pack used when none is chosen, and for any file the chosen pack lacks.
-/// British English, male (Piper `en_GB-northern_english_male-medium`).
-pub const DEFAULT_PACK_ID: &str = "en-gb-northern-male";
+/// British English, female (Piper `en_GB-cori-medium`): of the two shipped
+/// voices, the one a speech recogniser understood best (Vosk small en-US
+/// recognised all of its possible scores, against 96.5% for the male voice).
+pub const DEFAULT_PACK_ID: &str = "en-gb-cori";
 
 /// `pack.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -3,10 +3,12 @@
 mod dataset;
 mod eval;
 mod fetch;
+mod piper;
 mod prng;
 mod prompts;
 mod record;
 mod vad;
+mod voicepack;
 
 use clap::{Parser, Subcommand};
 
@@ -25,6 +27,12 @@ enum Cmd {
     Record(record::RecordArgs),
     /// Evaluate recognition over recorded samples and calibrate thresholds.
     Eval(eval::EvalArgs),
+    /// Install Piper (dev tool) and the pinned caller voices into models/piper/.
+    FetchPiper(piper::FetchPiperArgs),
+    /// Generate a caller voice pack from a Piper voice (installs it by default).
+    VoicePack(voicepack::VoicePackArgs),
+    /// Validate voice packs and measure duration, peak, loudness and silence.
+    CheckPack(voicepack::CheckPackArgs),
 }
 
 fn main() -> anyhow::Result<()> {
@@ -32,5 +40,8 @@ fn main() -> anyhow::Result<()> {
         Cmd::FetchModels(args) => fetch::run(&args),
         Cmd::Record(args) => record::run(&args),
         Cmd::Eval(args) => eval::run(&args),
+        Cmd::FetchPiper(args) => piper::run(&args),
+        Cmd::VoicePack(args) => voicepack::run(&args),
+        Cmd::CheckPack(args) => voicepack::check(&args),
     }
 }
