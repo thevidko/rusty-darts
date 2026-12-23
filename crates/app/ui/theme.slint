@@ -93,11 +93,14 @@ export global Theme {
     out property <float> bust-out-at-ms: 700;
     out property <float> bust-out-ms: 200;
     // 180: bursts in edge to edge with a bounce and holds; then it shrinks
-    // into the score's place and fades while the score counts down under
-    // it and the rust rises (the count is held back until then).
+    // towards the score's place and fades out completely. Only after that
+    // the score fades in, counts down and the rust rises, so the two
+    // numbers never overlap.
     out property <float> burst-ms: 560;
     out property <float> ton-out-at-ms: 900;
-    out property <float> ton-out-ms: count-ms;
+    out property <float> ton-exit-ms: 240;
+    out property <float> ton-count-at-ms: ton-out-at-ms + ton-exit-ms;
+    out property <float> ton-out-ms: ton-exit-ms + count-ms;
     // Won leg: rust fills the panel, flakes fall as it holds, the words
     // fade, the rust falls away to bare steel and the new leg's scores
     // fade in.

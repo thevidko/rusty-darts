@@ -157,12 +157,12 @@ One visit plays one sequence, one step after another: the visit is recorded, the
 | Turn change | after a beat of 100 ms once the visit's sequence is over, the panel widths swap with a soft spring, 260 ms; the new active score grows into place |
 | Bust | the panel shakes briefly, the rust jumps to the top and falls back (650 ms); the word “Bust” drops in, holds and fades out by 900 ms |
 | Undo | the number counts back up and the rust falls back, 220 ms; the turn swaps back at once |
-| 180 | “180” bursts in edge to edge with a bounce and holds; from 900 ms it shrinks into the score's place and fades while the score counts down under it and the rust rises (the count is held back until then), done at 1320 ms |
+| 180 | “180” bursts in edge to edge with a bounce and holds; from 900 ms it shrinks towards the score's place and fades out completely (240 ms); only then the score fades in, counts down and the rust rises, done at 1560 ms. The two numbers never overlap |
 | Leg won | rust fills the panel and the words drop in; small rust flakes fall off as it holds; at 1220 ms the words fade, the rust falls away to bare steel (450 ms) and the new leg's scores fade in. The other panels keep the last leg's score and rust until then, and clear with it |
 | Match won | as a won leg; the words stay until the summary opens at 2400 ms |
 | Typed or tapped digit | the digit pops into the voice strip |
 
-Turn change, ms from recording (start → end of the swap): ordinary visit 520 → 780; bust 1000 → 1260; 180 1420 → 1680; won leg 1770 → 2030.
+Turn change, ms from recording (start → end of the swap): ordinary visit 520 → 780; bust 1000 → 1260; 180 1660 → 1920; won leg 1770 → 2030.
 
 The final number is always readable within the animation time; the counting never delays recording. Input is never blocked by an animation: a visit typed during another visit's sequence is recorded at once, the pending sequence jumps to its end state (its words go, a held count shows its final value, a won leg's rust lets go) and the new visit plays. With reduced motion on, every change is instant, the turn swaps at once, and a moment's words remain for 1.5 s.
 

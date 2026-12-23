@@ -364,7 +364,9 @@ export component PlayerPanel inherits Rectangle {
     // rust rises. Until then the count is held back at its old value.
     property <bool> ton-shown: show-banner && banner.kind == BannerKind.ton-eighty;
     property <bool> ton-holding: ton-shown && bursting && !Theme.reduced-motion;
-    property <float> ton-out: ton-holding ? Ease.window(ms, Theme.ton-out-at-ms, Theme.ton-out-ms) : 0;
+    // The burst leaves first (ton-exit), then the score counts (ton-count).
+    property <float> ton-exit: ton-holding ? Ease.window(ms, Theme.ton-out-at-ms, Theme.ton-exit-ms) : 0;
+    property <float> ton-out: ton-holding ? Ease.window(ms, Theme.ton-count-at-ms, Theme.count-ms) : 0;
 
     // Count: the remaining score counts to its new value, fast first and
     // slowing into place; back up after an undo.
@@ -490,8 +492,8 @@ export component PlayerPanel inherits Rectangle {
                 size: root.score-size;
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                // Cross-fades with a 180 leaving its place.
-                opacity: root.ton-holding ? Ease.window(root.ton-out, 0.2, 0.4) : 1;
+                // Hidden while the 180 shows; fades in once it has gone.
+                opacity: root.ton-holding ? Ease.window(root.ton-out, 0, 0.15) : 1;
             }
         }
         Rectangle {
@@ -593,10 +595,10 @@ export component PlayerPanel inherits Rectangle {
         property <float> b: root.bursting ? Ease.window(root.ms, 0, Theme.burst-ms) : 1;
         // Shrinks and moves early, fading as it goes, so it is mostly gone
         // by the time the count below slows into place.
-        property <float> e: Ease.out-cubic(root.ton-out);
+        property <float> e: Ease.out-cubic(root.ton-exit);
         Rectangle {
             background: Theme.steel;
-            opacity: 1 - Ease.out-cubic(root.ton-out);
+            opacity: 1 - Ease.out-cubic(root.ton-exit);
         }
         // Edge to edge at rest. Sized through the font size, not a
         // transform, so every renderer draws it the same.
@@ -611,7 +613,7 @@ export component PlayerPanel inherits Rectangle {
             // out its centre moves to the score's.
             y: (parent.height - self.height) / 2 - (1 - Ease.back(parent.b, 2.6)) * parent.height * 0.18
                 + (root.score-cy - parent.height / 2) * parent.e;
-            opacity: clamp(parent.b * 5, 0, 1) * (1 - root.ton-out) * (1 - root.ton-out);
+            opacity: clamp(parent.b * 5, 0, 1) * (1 - root.ton-exit) * (1 - root.ton-exit);
         }
     }
 

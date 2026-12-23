@@ -1839,7 +1839,7 @@ mod tests {
         // ms from recording until the swap starts.
         assert_eq!(swap(BannerKind::None), 520);
         assert_eq!(swap(BannerKind::Bust), 1000);
-        assert_eq!(swap(BannerKind::TonEighty), 1420);
+        assert_eq!(swap(BannerKind::TonEighty), 1660);
         assert_eq!(swap(BannerKind::Leg), 1770);
         // Rust takes a moment's words away when its exit is over: just
         // before the swap, never after it has started.
