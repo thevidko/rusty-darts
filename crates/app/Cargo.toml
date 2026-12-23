@@ -16,7 +16,10 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
-slint.workspace = true
+# Skia draws through Vulkan, Direct3D or Metal; Slint falls back to
+# FemtoVG (OpenGL) and then to software rendering if it cannot start.
+# OpenGL alone drops to 30 fps on NVIDIA under Wayland.
+slint = { workspace = true, features = ["renderer-skia", "renderer-skia-vulkan"] }
 
 [build-dependencies]
 slint-build.workspace = true

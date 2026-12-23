@@ -37,6 +37,8 @@ global Ease {
 // when it changes. While `shown` counts towards `value`, the cells keep the
 // place of the final number; extra leading digits hang off its left side.
 export component ScoreDigits inherits Rectangle {
+    // Big glyphs are drawn as paths; keep them in a GPU layer between changes.
+    cache-rendering-hint: true;
     in property <int> value;
     in property <float> shown: value;
     in property <length> size;
@@ -126,6 +128,8 @@ component RustFill inherits Rectangle {
         viewbox-height: 100;
         fit: fill;
         commands: root.edge-fill;
+        // Tessellated once per leg; moving it does not invalidate the layer.
+        cache-rendering-hint: true;
         fill: Theme.rust-edge;
         stroke-width: 0;
     }
@@ -141,6 +145,8 @@ component RustFill inherits Rectangle {
         viewbox-height: 100;
         fit: fill;
         commands: root.edge-fill;
+        // Tessellated once per leg; moving it does not invalidate the layer.
+        cache-rendering-hint: true;
         fill: Theme.rust;
         stroke-width: 0;
     }

@@ -31,7 +31,7 @@ use crate::{
 /// "Motion"). The animations themselves are Slint tokens in theme.slint.
 mod motion {
     /// Rust rising to the top of a won leg (Theme.rise).
-    pub const RISE: u64 = 700;
+    pub const RISE: u64 = 500;
     /// A won leg holds, flakes falling, before the rust falls away.
     pub const LEG_HOLD: u64 = RISE + 800;
     pub const BANNER: u64 = 1500;

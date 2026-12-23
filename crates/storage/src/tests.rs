@@ -696,3 +696,46 @@ fn settings_persist_across_reopen() {
     let store = Store::open(&tmp.path()).unwrap();
     assert_eq!(store.setting::<i32>("volume").unwrap(), Some(42));
 }
+
+/// Measures how long one durable append takes on a real disk. Run with
+/// `DARTS_BENCH_DIR=<dir> cargo test -p darts-storage --release append_latency -- --ignored --nocapture`.
+#[test]
+#[ignore = "benchmark on a real disk"]
+fn append_latency() {
+    let Some(dir) = std::env::var_os("DARTS_BENCH_DIR") else {
+        eprintln!("set DARTS_BENCH_DIR");
+        return;
+    };
+    let path = PathBuf::from(dir).join("bench.db");
+    let _ = std::fs::remove_file(&path);
+    let store = Store::open(&path).unwrap();
+    let mut s = Script::new(
+        9,
+        1,
+        501,
+        &[(1, "A", PlayerKind::Human), (2, "B", PlayerKind::Human)],
+    );
+    for _ in 0..60 {
+        s.visit(0, 3);
+    }
+    let mut times: Vec<f64> = s
+        .events
+        .iter()
+        .map(|e| {
+            let t = std::time::Instant::now();
+            store.append_event(e).unwrap();
+            t.elapsed().as_secs_f64() * 1000.0
+        })
+        .collect();
+    times.sort_by(f64::total_cmp);
+    eprintln!(
+        "append: p50 {:.2} ms, p95 {:.2} ms, max {:.2} ms",
+        times[times.len() / 2],
+        times[times.len() * 95 / 100],
+        times[times.len() - 1]
+    );
+    drop(store);
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+}
