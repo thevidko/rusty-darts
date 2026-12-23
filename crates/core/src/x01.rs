@@ -16,6 +16,8 @@ use crate::event::{
 };
 use crate::totals;
 
+pub use crate::checkout::min_darts_to_finish;
+
 /// Why an event was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuleError {
@@ -642,33 +644,6 @@ pub fn reachable(points: u16, n: u8) -> bool {
         2 => (0..=points.min(60)).any(|a| one(a) && points - a <= 60 && one(points - a)),
         3 => totals::is_possible_total(points),
         _ => false,
-    }
-}
-
-/// The fewest darts that can finish `remaining` (last dart a double), or
-/// `None` if no finish exists in one visit.
-pub fn min_darts_to_finish(remaining: u16) -> Option<u8> {
-    static TABLE: OnceLock<[Option<u8>; 171]> = OnceLock::new();
-    let table = TABLE.get_or_init(|| {
-        let mut t = [None; 171];
-        for (r, slot) in t.iter_mut().enumerate() {
-            let r = r as u16;
-            *slot = (1..=3u8).find(|&n| {
-                (0..=r).any(|pre| {
-                    Dart::finishing_double(r - pre).is_some() && reachable_setup(pre, n - 1)
-                })
-            });
-        }
-        t
-    });
-    table.get(usize::from(remaining)).copied().flatten()
-}
-
-/// Can `k` darts score exactly `points` (k = 0 means points must be 0)?
-fn reachable_setup(points: u16, k: u8) -> bool {
-    match k {
-        0 => points == 0,
-        _ => reachable(points, k),
     }
 }
 
