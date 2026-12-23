@@ -88,6 +88,51 @@ pub struct App {
     /// the last one. Each new count plays its motion once.
     pub pulses: Vec<(i32, BannerKind)>,
     pub keypad_open: bool,
+    pub menu: MenuState,
+}
+
+/// The in-game menu (DESIGN.md "In-game menu"). Rust owns the cursor, so
+/// the keyboard, the mouse and the headless scripts drive it the same way.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct MenuState {
+    pub open: bool,
+    /// The highlighted item, see [`menu_item`].
+    pub cursor: usize,
+    /// "End match now" is asking for confirmation; the cursor is then 0
+    /// (end the match) or 1 (keep playing).
+    pub confirm: bool,
+}
+
+/// What a menu row does, by index (the order on screen).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuItem {
+    Stat(PanelStat),
+    Keypad,
+    Pin,
+    Shortcuts,
+    SaveAndLeave,
+    EndMatch,
+}
+
+pub const MENU_ITEMS: usize = PanelStat::ALL.len() + 5;
+/// Activation codes for the confirmation's two buttons.
+pub const MENU_CONFIRM_END: i32 = 100;
+pub const MENU_CONFIRM_KEEP: i32 = 101;
+
+pub fn menu_item(i: usize) -> Option<MenuItem> {
+    let n = PanelStat::ALL.len();
+    match i {
+        _ if i < n => Some(MenuItem::Stat(PanelStat::ALL[i])),
+        _ => [
+            MenuItem::Keypad,
+            MenuItem::Pin,
+            MenuItem::Shortcuts,
+            MenuItem::SaveAndLeave,
+            MenuItem::EndMatch,
+        ]
+        .get(i - n)
+        .copied(),
+    }
 }
 
 pub type Shared = Rc<RefCell<App>>;
@@ -112,6 +157,7 @@ impl App {
             stats_open: false,
             pulses: Vec::new(),
             keypad_open: false,
+            menu: MenuState::default(),
         }
     }
 }
@@ -643,7 +689,7 @@ pub fn enter_game(ui: &AppWindow, app: &mut App) {
     ui.set_question(QuestionData::default());
     ui.set_stats_open(false);
     ui.set_shortcuts_open(false);
-    ui.set_leave_open(false);
+    set_menu(ui, app, MenuState::default());
     app.keypad_open = app.prefs.keypad_pinned;
     ui.set_keypad_open(app.keypad_open);
     set_strip(ui, StripKind::Idle, 0);
@@ -829,18 +875,21 @@ pub fn numpad_key(text: &str) -> Option<SharedString> {
 /// The on-screen keypad sends its keys here too.
 pub fn game_key(ui: &AppWindow, shared: &Shared, text: &str) -> bool {
     use slint::platform::Key;
-    let mapped = numpad_key(text);
-    let text = mapped.as_deref().unwrap_or(text);
     let mut app = shared.borrow_mut();
     let app = &mut *app;
-    let esc = key_is(text, Key::Escape);
-    if ui.get_leave_open() {
-        if esc {
-            ui.set_leave_open(false);
+    // The menu reads arrow keys as arrows, before the number pad mapping.
+    if app.menu.open {
+        let is_digit = text.len() == 1 && text.chars().all(|c| c.is_ascii_digit());
+        if !is_digit {
+            menu_key(ui, app, text);
             return true;
         }
-        return false;
+        // Typing a score closes the menu: input is never blocked.
+        set_menu(ui, app, MenuState::default());
     }
+    let mapped = numpad_key(text);
+    let text = mapped.as_deref().unwrap_or(text);
+    let esc = key_is(text, Key::Escape);
     if ui.get_shortcuts_open() {
         if esc || text == "?" {
             ui.set_shortcuts_open(false);
@@ -937,8 +986,12 @@ pub fn game_key(ui: &AppWindow, shared: &Shared, text: &str) -> bool {
                 app.stats_open = false;
                 ui.set_stats_open(false);
             } else {
-                ui.set_leave_open(true);
+                open_menu(ui, app);
             }
+            true
+        }
+        _ if key_is(text, Key::Tab) => {
+            open_menu(ui, app);
             true
         }
         _ => false,
@@ -970,6 +1023,146 @@ pub fn toggle_pin(ui: &AppWindow, app: &mut App) {
     app.prefs.keypad_pinned = !app.prefs.keypad_pinned;
     save_prefs(app);
     ui.set_keypad_pinned(app.prefs.keypad_pinned);
+}
+
+pub fn set_menu(ui: &AppWindow, app: &mut App, menu: MenuState) {
+    app.menu = menu;
+    ui.set_menu_open(menu.open);
+    ui.set_menu_cursor(menu.cursor as i32);
+    ui.set_menu_confirm(menu.confirm);
+}
+
+pub fn open_menu(ui: &AppWindow, app: &mut App) {
+    app.stats_open = false;
+    ui.set_stats_open(false);
+    set_menu(
+        ui,
+        app,
+        MenuState {
+            open: true,
+            cursor: 0,
+            confirm: false,
+        },
+    );
+}
+
+/// A key while the menu is open: arrows move, Enter or Space picks, Esc
+/// closes (or backs out of the confirmation), Tab closes.
+fn menu_key(ui: &AppWindow, app: &mut App, text: &str) {
+    use slint::platform::Key;
+    let mut m = app.menu;
+    if key_is(text, Key::Escape) {
+        if m.confirm {
+            m.confirm = false;
+            m.cursor = MENU_ITEMS - 1;
+        } else {
+            m = MenuState::default();
+        }
+        set_menu(ui, app, m);
+        return;
+    }
+    if key_is(text, Key::Tab) || key_is(text, Key::Backtab) {
+        set_menu(ui, app, MenuState::default());
+        return;
+    }
+    let count = if m.confirm { 2 } else { MENU_ITEMS };
+    let up = key_is(text, Key::UpArrow) || (m.confirm && key_is(text, Key::LeftArrow));
+    let down = key_is(text, Key::DownArrow) || (m.confirm && key_is(text, Key::RightArrow));
+    if up {
+        m.cursor = (m.cursor + count - 1) % count;
+    } else if down {
+        m.cursor = (m.cursor + 1) % count;
+    } else if key_is(text, Key::Home) {
+        m.cursor = 0;
+    } else if key_is(text, Key::End) {
+        m.cursor = count - 1;
+    } else if text == "\n" || text == "\r" || text == " " {
+        let code = if m.confirm {
+            MENU_CONFIRM_END + m.cursor as i32
+        } else {
+            m.cursor as i32
+        };
+        menu_activate(ui, app, code);
+        return;
+    } else {
+        return;
+    }
+    set_menu(ui, app, m);
+}
+
+/// Runs menu row `code` (an index, or a confirmation code), from a click
+/// or the keyboard.
+pub fn menu_activate(ui: &AppWindow, app: &mut App, code: i32) {
+    if code == MENU_CONFIRM_END {
+        end_match_now(ui, app);
+        return;
+    }
+    if code == MENU_CONFIRM_KEEP {
+        let m = MenuState {
+            open: true,
+            cursor: MENU_ITEMS - 1,
+            confirm: false,
+        };
+        set_menu(ui, app, m);
+        return;
+    }
+    let Some(item) = usize::try_from(code).ok().and_then(menu_item) else {
+        return;
+    };
+    let mut m = app.menu;
+    m.cursor = code as usize;
+    match item {
+        MenuItem::Stat(k) => {
+            let on = !app.prefs.panel_stats.contains(&k);
+            set_menu(ui, app, m);
+            set_stat(ui, app, ui_stat_kind(k), on);
+        }
+        MenuItem::Keypad => {
+            set_menu(ui, app, m);
+            set_keypad(ui, app, !app.keypad_open);
+        }
+        MenuItem::Pin => {
+            set_menu(ui, app, m);
+            toggle_pin(ui, app);
+        }
+        MenuItem::Shortcuts => {
+            set_menu(ui, app, MenuState::default());
+            ui.set_shortcuts_open(true);
+        }
+        MenuItem::SaveAndLeave => {
+            set_menu(ui, app, MenuState::default());
+            leave(ui, app);
+        }
+        MenuItem::EndMatch => {
+            m.confirm = true;
+            m.cursor = 0;
+            set_menu(ui, app, m);
+        }
+    }
+}
+
+/// Ends the match early: a `MatchEnded(Abandoned)` event (or Completed
+/// when it was already won), then the summary, which says so.
+pub fn end_match_now(ui: &AppWindow, app: &mut App) {
+    set_menu(ui, app, MenuState::default());
+    app.banner_token += 1;
+    ui.set_banner(BannerData::default());
+    ui.set_flash_player(-1);
+    if let Some(s) = app.session.as_mut()
+        && s.state().closed().is_none()
+    {
+        let end = if s.state().winner().is_some() {
+            MatchEnd::Completed
+        } else {
+            MatchEnd::Abandoned
+        };
+        if let Err(e) = s.end(&app.store, &mut app.src, end) {
+            eprintln!("rusty-darts: could not end match: {e}");
+            set_strip(ui, StripKind::SaveFailed, 0);
+            return;
+        }
+    }
+    show_summary(ui, app);
 }
 
 fn enter(ui: &AppWindow, shared: Shared, app: &mut App, entry: Entry) {
@@ -1232,18 +1425,9 @@ pub fn undo(ui: &AppWindow, app: &mut App) {
     }
 }
 
-pub fn leave(ui: &AppWindow, app: &mut App, abandon: bool) {
-    ui.set_leave_open(false);
-    if abandon && let Some(s) = app.session.as_mut() {
-        let end = if s.state().winner().is_some() {
-            MatchEnd::Completed
-        } else {
-            MatchEnd::Abandoned
-        };
-        if let Err(e) = s.end(&app.store, &mut app.src, end) {
-            eprintln!("rusty-darts: could not close match: {e}");
-        }
-    }
+/// Save and leave: the match stays unfinished and can be continued.
+pub fn leave(ui: &AppWindow, app: &mut App) {
+    set_menu(ui, app, MenuState::default());
     show_home(ui, app);
 }
 
@@ -1268,6 +1452,8 @@ pub fn show_summary(ui: &AppWindow, app: &mut App) {
     .join("–");
     ui.set_sum_winner(ss(v.winner.clone().unwrap_or_default()));
     ui.set_sum_result(ss(result));
+    ui.set_sum_ended_early(v.ended_early);
+    ui.set_sum_stopped_leg(v.stopped_in_leg.map_or(0, i32::from));
     ui.set_sum_uses_sets(v.uses_sets);
     ui.set_sum_can_undo(st.closed().is_none() && !st.undo_targets().is_empty());
     let players: Vec<SummaryPlayerData> = v
@@ -1291,6 +1477,7 @@ pub fn show_summary(ui: &AppWindow, app: &mut App) {
         .map(|l| SummaryLegData {
             number: i32::from(l.number),
             winner: ss(l.winner.clone().unwrap_or_default()),
+            finished: l.winner.is_some(),
             darts: l.winner_darts.unwrap_or(0) as i32,
             checkout: l.checkout.map_or(0, i32::from),
             averages: ss(l.averages.join(" · ")),
@@ -1535,11 +1722,20 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
     on!(ui, shared, on_set_stat, |ui, app, k, on| set_stat(
         &ui, app, k, on
     ));
-    on!(ui, shared, on_leave_keep, |ui, _app| ui
-        .set_leave_open(false));
-    on!(ui, shared, on_leave_save, |ui, app| leave(&ui, app, false));
-    on!(ui, shared, on_leave_abandon, |ui, app| leave(
-        &ui, app, true
+    on!(ui, shared, on_open_menu, |ui, app| {
+        if app.menu.open {
+            set_menu(&ui, app, MenuState::default());
+        } else {
+            open_menu(&ui, app);
+        }
+    });
+    on!(ui, shared, on_close_menu, |ui, app| set_menu(
+        &ui,
+        app,
+        MenuState::default()
+    ));
+    on!(ui, shared, on_menu_activate, |ui, app, code| menu_activate(
+        &ui, app, code
     ));
     on!(ui, shared, on_close_shortcuts, |ui, _app| ui
         .set_shortcuts_open(false));
@@ -1608,6 +1804,18 @@ mod tests {
         assert_eq!(numpad_key(&k(Key::Delete)), Some(k(Key::Backspace)));
         assert_eq!(numpad_key("5"), None);
         assert_eq!(numpad_key("u"), None);
+    }
+
+    #[test]
+    fn menu_rows_in_screen_order() {
+        assert_eq!(menu_item(0), Some(MenuItem::Stat(PanelStat::ALL[0])));
+        assert_eq!(menu_item(6), Some(MenuItem::Stat(PanelStat::ALL[6])));
+        assert_eq!(menu_item(7), Some(MenuItem::Keypad));
+        assert_eq!(menu_item(8), Some(MenuItem::Pin));
+        assert_eq!(menu_item(9), Some(MenuItem::Shortcuts));
+        assert_eq!(menu_item(10), Some(MenuItem::SaveAndLeave));
+        assert_eq!(menu_item(MENU_ITEMS - 1), Some(MenuItem::EndMatch));
+        assert_eq!(menu_item(MENU_ITEMS), None);
     }
 
     #[test]

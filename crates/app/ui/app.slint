@@ -94,20 +94,24 @@ export component AppWindow inherits Window {
     in property <bool> keypad-pinned;
     in property <bool> stats-open;
     in property <bool> shortcuts-open;
-    in property <bool> leave-open;
+    in property <bool> menu-open;
+    in property <int> menu-cursor;
+    in property <bool> menu-confirm;
     in property <[StatRow]> stat-rows;
     pure callback compute-layout(length, length, length, int) -> LayoutData;
     callback game-key(string) -> bool;
     callback toggle-pin();
     callback game-answer(int);
-    callback leave-keep();
-    callback leave-save();
-    callback leave-abandon();
+    callback open-menu();
+    callback close-menu();
+    callback menu-activate(int);
     callback close-shortcuts();
 
     // Summary
     in property <string> sum-winner;
     in property <string> sum-result;
+    in property <bool> sum-ended-early;
+    in property <int> sum-stopped-leg;
     in property <[SummaryPlayerData]> sum-players;
     in property <[SummaryLegData]> sum-legs;
     in property <bool> sum-uses-sets;
@@ -192,14 +196,17 @@ export component AppWindow inherits Window {
         keypad-pinned: root.keypad-pinned;
         stats-open: root.stats-open;
         shortcuts-open: root.shortcuts-open;
-        leave-open: root.leave-open;
+        menu-open: root.menu-open;
+        menu-cursor: root.menu-cursor;
+        menu-confirm: root.menu-confirm;
+        stat-choices: root.stat-choices;
         stat-rows: root.stat-rows;
         key(k) => { return root.game-key(k); }
         answer(v) => { root.game-answer(v); }
         toggle-pin => { root.toggle-pin(); }
-        leave-keep => { root.leave-keep(); }
-        leave-save => { root.leave-save(); }
-        leave-abandon => { root.leave-abandon(); }
+        open-menu => { root.open-menu(); }
+        close-menu => { root.close-menu(); }
+        menu-activate(i) => { root.menu-activate(i); }
         close-shortcuts => { root.close-shortcuts(); }
         init => { self.focus-game(); }
     }
@@ -207,6 +214,8 @@ export component AppWindow inherits Window {
     if root.screen == Screen.summary: SummaryScreen {
         winner: root.sum-winner;
         result: root.sum-result;
+        ended-early: root.sum-ended-early;
+        stopped-leg: root.sum-stopped-leg;
         players: root.sum-players;
         legs: root.sum-legs;
         uses-sets: root.sum-uses-sets;

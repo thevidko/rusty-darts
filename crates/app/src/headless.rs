@@ -10,6 +10,8 @@
 //!   `enter`, `esc`, `bs`, `space` and key names such as `end` or `insert`
 //!   are understood, anything else is sent as typed. A step `wait:<ms>`
 //!   pauses before the next key.
+//! - `RUSTY_DARTS_REAL_KEYS=1`: send the keys through the window as key
+//!   events instead of calling the game's key handler directly.
 //! - `RUSTY_DARTS_FRAMES="0,100,300"`: capture times in ms after the last
 //!   key (default: one frame 1500 ms after start, or 1000 ms after keys).
 //! - `RUSTY_DARTS_SNAPSHOT=<file.ppm>`: output. With several frames, each
@@ -74,6 +76,7 @@ pub fn key_text(word: &str) -> String {
     let named = |k: Key| slint::SharedString::from(k).to_string();
     match word {
         "enter" => "\n".into(),
+        "tab" => named(Key::Tab),
         "esc" => named(Key::Escape),
         "bs" => named(Key::Backspace),
         "space" => " ".into(),
@@ -158,6 +161,7 @@ impl Headless {
             .ok()
             .map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect())
             .unwrap_or_default();
+        let real_keys = std::env::var_os("RUSTY_DARTS_REAL_KEYS").is_some();
         let out = std::env::var_os("RUSTY_DARTS_SNAPSHOT")
             .map(PathBuf::from)
             .ok_or_else(|| anyhow::anyhow!("set RUSTY_DARTS_SNAPSHOT"))?;
@@ -173,7 +177,19 @@ impl Headless {
                     self.advance_to(t + ms);
                     continue;
                 }
-                app::game_key(ui, shared, &key_text(word));
+                let text = key_text(word);
+                if real_keys {
+                    // Through the window, as a keyboard would: focus and
+                    // Slint's own key handling (Tab) take part.
+                    use slint::platform::WindowEvent;
+                    let w = ui.window();
+                    w.dispatch_event(WindowEvent::KeyPressed {
+                        text: text.clone().into(),
+                    });
+                    w.dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+                } else {
+                    app::game_key(ui, shared, &text);
+                }
                 // A real key press comes with a frame of its own.
                 let t = self.now.get().as_millis() as u64;
                 self.advance_to(t + STEP_MS);

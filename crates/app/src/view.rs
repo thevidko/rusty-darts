@@ -2,7 +2,7 @@
 //! state. No Slint types here, so it can be tested; `ui.rs` converts it.
 
 use darts_core::checkout::{self, Suggestion};
-use darts_core::event::MatchConfig;
+use darts_core::event::{MatchConfig, MatchEnd};
 use darts_core::stats::{LiveStats, MatchSummary, PlayerTotals};
 use darts_core::x01::MatchState;
 
@@ -269,6 +269,10 @@ pub struct SummaryView {
     pub players: Vec<SummaryPlayer>,
     pub legs: Vec<SummaryLeg>,
     pub uses_sets: bool,
+    /// The match was ended before anyone won.
+    pub ended_early: bool,
+    /// When ended early: the 1-based leg it stopped in.
+    pub stopped_in_leg: Option<u16>,
 }
 
 pub fn summary_view(state: &MatchState) -> SummaryView {
@@ -299,10 +303,14 @@ pub fn summary_view(state: &MatchState) -> SummaryView {
             }
         })
         .collect();
+    let ended_early = state.closed() == Some(MatchEnd::Abandoned);
+    let unfinished = state.current_leg().number;
+    // Won legs; after an early end, also the leg it stopped in, if any
+    // visit was thrown in it.
     let legs = summary
         .legs
         .iter()
-        .filter(|l| l.winner.is_some())
+        .filter(|l| l.winner.is_some() || (ended_early && l.number == unfinished))
         .map(|l| SummaryLeg {
             number: l.number + 1,
             winner: l.winner.map(|w| names[w].clone()),
@@ -320,6 +328,8 @@ pub fn summary_view(state: &MatchState) -> SummaryView {
         players,
         legs,
         uses_sets: state.config().format.sets_to_win.is_some(),
+        ended_early,
+        stopped_in_leg: ended_early.then_some(unfinished + 1),
     }
 }
 
@@ -463,5 +473,40 @@ mod tests {
         assert_eq!(v.legs.len(), 1);
         assert_eq!(v.legs[0].winner_darts, Some(7));
         assert_eq!(v.legs[0].checkout, Some(40));
+        assert!(!v.ended_early);
+    }
+
+    #[test]
+    fn summary_of_a_match_ended_early() {
+        // First to 2 legs. Player 1 wins leg 1 (180, 81, 40 out); in leg 2
+        // player 2 scores 100 and player 1 45, then the match is ended.
+        let mut src = TestSource::default();
+        let mut s = Session::start(&NoLog, &mut src, config(2, 301, 2)).unwrap();
+        for v in [
+            visit(0, 180, 3, Some(0)),
+            visit(1, 60, 3, Some(0)),
+            visit(0, 81, 3, Some(0)),
+            visit(1, 60, 3, Some(0)),
+            visit(0, 40, 1, Some(1)),
+            visit(1, 100, 3, Some(0)),
+            visit(0, 45, 3, Some(0)),
+        ] {
+            s.record(&NoLog, &mut src, v).unwrap();
+        }
+        s.end(&NoLog, &mut src, MatchEnd::Abandoned).unwrap();
+        let v = summary_view(s.state());
+        assert!(v.ended_early);
+        assert_eq!(v.stopped_in_leg, Some(2));
+        assert_eq!(v.winner, None);
+        assert!(!v.players[0].won && !v.players[1].won);
+        assert_eq!((v.players[0].legs_won, v.players[1].legs_won), (1, 0));
+        // Player 1: 301 in 7 darts + 45 in 3 = 346 / 10 × 3 = 103.8.
+        assert_eq!(v.players[0].average, "103.8");
+        // Player 2: 60 + 60 + 100 = 220 in 9 darts = 73.3.
+        assert_eq!(v.players[1].average, "73.3");
+        assert_eq!(v.legs.len(), 2);
+        assert_eq!(v.legs[1].number, 2);
+        assert_eq!(v.legs[1].winner, None);
+        assert_eq!(v.legs[1].averages, vec!["45.0", "100.0"]);
     }
 }

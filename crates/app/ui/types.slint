@@ -164,6 +164,8 @@ export struct SummaryPlayerData {
 export struct SummaryLegData {
     number: int,
     winner: string,
+    // False for the leg a match was ended in.
+    finished: bool,
     darts: int,
     checkout: int,
     averages: string,

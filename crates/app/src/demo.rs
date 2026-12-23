@@ -9,6 +9,7 @@ use darts_storage::PlayerRecord;
 use slint::ComponentHandle;
 
 use crate::app::{self, App, Shared};
+use crate::headless::key_text;
 use crate::prefs::Setup;
 use crate::session::now;
 use crate::visit_flow::{Entry, Step, VisitFlow};
@@ -38,7 +39,10 @@ pub const SCREENS: &[&str] = &[
     "long-name",
     "stats-overlay",
     "shortcuts",
-    "leave",
+    "menu",
+    "menu-right",
+    "menu-end",
+    "ended-early",
     "summary",
     "players",
     "settings",
@@ -300,9 +304,22 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
             start(ui, shared, duo, 501, 3, TWO_FIFTY);
             keys(ui, shared, &["?"]);
         }
-        "leave" => {
+        "menu" => {
             start(ui, shared, duo, 501, 3, TWO_FIFTY);
             keys(ui, shared, &["\u{1b}"]);
+        }
+        "menu-right" => {
+            // Player 2 to throw: the menu opens over player 1's side.
+            start(ui, shared, duo, 501, 3, &[100, 60, 81]);
+            keys(ui, shared, &["\t", &key_text("down"), &key_text("down")]);
+        }
+        "menu-end" => {
+            start(ui, shared, duo, 501, 3, TWO_FIFTY);
+            keys(ui, shared, &["\t", &key_text("end"), "\n"]);
+        }
+        "ended-early" => {
+            start(ui, shared, duo, 301, 2, &[180, 60, 81, 60, 40, 100, 45]);
+            keys(ui, shared, &["\t", &key_text("end"), "\n", "\n"]);
         }
         "summary" => {
             start(

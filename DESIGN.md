@@ -106,6 +106,18 @@ Two players:
 
 For mouse or touch, and keyboards whose number keys do not send digits, a numeric keypad slides in from the right edge of the game screen: 0–9, delete, Enter, Bust and Undo, with large keys. A tab on the edge or the `K` key opens it; it slides back after a visit is recorded unless pinned. It never covers the active player's remaining score: the panels make room while it is open.
 
+### In-game menu
+
+A small menu for what is not needed between darts. It opens from the menu tab in the voice strip (three bars and “Tab”), from `Tab`, or from `Esc` when nothing else is open. It is a compact sheet above the strip on the side away from the active score (over the other player's panel in a two-player match), as narrow as that panel allows, 280–360 px. Clicking outside it closes it.
+
+- **Figures under each score:** the same seven switches as Settings › Game, applied at once and saved to the same setting, so both places stay in sync.
+- **On-screen keypad** (`K`) and **Keep the keypad open** (pin).
+- **Shortcuts** (`?`).
+- **Save and leave:** the match stays unfinished and is listed on the home screen.
+- **End match now:** asks in place (“End the match now? Legs played so far count. Nobody wins.”, with “End match” and “Keep playing”; the rest of the menu hides while asking). Ending appends a stopped end to the match and opens the summary, titled “Match ended early” with the leg it stopped in. Won legs count; the unfinished leg's visits count toward averages; there is no winner.
+
+Every row works with one click. From the keyboard: arrows move, `Home`/`End` jump, `Enter` or `Space` picks, `Esc` closes (or backs out of the question), `Tab` closes. Typing a digit closes the menu and starts the score, so input is never blocked.
+
 Other player counts:
 
 - **One player:** a single full-width panel.
@@ -186,7 +198,8 @@ Bots are named by condition, with their average always visible:
 | `F` | full screen |
 | `K` | show or hide the on-screen keypad |
 | `?` | show all shortcuts |
-| `Esc` | close or go back; ask before leaving a match |
+| `Tab` | open or close the in-game menu |
+| `Esc` | close or go back; on the game screen with nothing open, open the in-game menu |
 
 Number pad keys work with Num Lock off too: on the game screen their navigation meanings (End = 1, Down = 2 …) are read as digits.
 

@@ -428,6 +428,8 @@ export component NewMatchScreen inherits Page {
 export component SummaryScreen inherits Page {
     in property <string> winner;
     in property <string> result;
+    in property <bool> ended-early;
+    in property <int> stopped-leg;
     in property <[SummaryPlayerData]> players;
     in property <[SummaryLegData]> legs;
     in property <bool> uses-sets;
@@ -448,7 +450,8 @@ export component SummaryScreen inherits Page {
         false
     }
     Text {
-        text: root.winner != "" ? Strings.wins(root.winner) : Strings.no-winner;
+        text: root.winner != "" ? Strings.wins(root.winner)
+            : root.ended-early ? Strings.ended-early : Strings.no-winner;
         font-family: Theme.score-family;
         font-weight: Theme.extrabold;
         font-size: Theme.size-display;
@@ -456,6 +459,7 @@ export component SummaryScreen inherits Page {
         overflow: elide;
     }
     Body { text: root.result; }
+    if root.ended-early: Body { text: Strings.stopped-in-leg(root.stopped-leg); }
 
     // Player comparison: players as columns, numbers right-aligned.
     VerticalLayout {
@@ -515,15 +519,15 @@ export component SummaryScreen inherits Page {
             color: Theme.text-muted;
         }
         Text {
-            text: l.winner;
+            text: l.finished ? l.winner : Strings.leg-not-finished;
             font-size: Theme.size-body;
-            font-weight: Theme.semibold;
-            color: Theme.text;
+            font-weight: l.finished ? Theme.semibold : Theme.regular;
+            color: l.finished ? Theme.text : Theme.text-muted;
             overflow: elide;
             horizontal-stretch: 1;
         }
         Text {
-            text: Strings.darts-n(l.darts);
+            text: l.finished ? Strings.darts-n(l.darts) : "";
             font-size: Theme.size-body;
             color: Theme.text;
             horizontal-alignment: right;

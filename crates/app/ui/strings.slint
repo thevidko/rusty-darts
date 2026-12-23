@@ -162,19 +162,32 @@ export global Strings {
     out property <string> key-help: "?";
     out property <string> key-help-do: "Show all shortcuts";
     out property <string> key-esc: "Esc";
-    out property <string> key-esc-do: "Close or go back";
+    out property <string> key-esc-do: "Close, or open the menu";
+    out property <string> key-tab: "Tab";
+    out property <string> key-tab-do: "Open or close the menu: figures, keypad, save and leave, end the match";
     out property <string> close: "Close";
 
-    // Leaving a match
-    out property <string> leave-title: "Leave this match?";
-    out property <string> leave-body: "The match is saved. You can continue it from the home screen.";
-    out property <string> keep-playing: "Keep playing";
+    // In-game menu (Tab or Esc)
+    out property <string> menu: "Menu";
+    out property <string> menu-key: "Tab";
+    out property <string> menu-tab: "Menu (Tab)";
+    out property <string> menu-esc: "Esc closes";
+    out property <string> menu-keypad: "On-screen keypad";
+    out property <string> menu-pin: "Keep the keypad open";
+    out property <string> menu-shortcuts: "Shortcuts";
     out property <string> save-and-leave: "Save and leave";
-    out property <string> abandon-match: "Abandon match";
+    out property <string> save-and-leave-hint: "Continue it later from the home screen";
+    out property <string> end-match-now: "End match now";
+    out property <string> end-question: "End the match now? Legs played so far count. Nobody wins.";
+    out property <string> end-match: "End match";
+    out property <string> keep-playing: "Keep playing";
 
     // Summary
     public pure function wins(name: string) -> string { name + " wins" }
     out property <string> no-winner: "Match stopped";
+    out property <string> ended-early: "Match ended early";
+    public pure function stopped-in-leg(n: int) -> string { "Stopped in leg " + n + ". Legs played count; nobody won the match." }
+    out property <string> leg-not-finished: "Not finished";
     public pure function result-legs(a: string) -> string { a }
     out property <string> leg-by-leg: "Leg by leg";
     public pure function leg-n(n: int) -> string { "Leg " + n }

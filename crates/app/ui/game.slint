@@ -6,7 +6,7 @@ import { Button, ButtonKind, FocusRing } from "widgets.slint";
 import { Keypad, KeypadTab } from "keypad.slint";
 import {
     PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
-    BannerData, BannerKind, StatRow, Flake, MotionKind, StatKind
+    BannerData, BannerKind, StatRow, Flake, MotionKind, StatKind, StatChoice
 } from "types.slint";
 
 // Width of one digit cell relative to the font size (see layout.rs).
@@ -579,13 +579,55 @@ export component PlayerPanel inherits Rectangle {
     }
 }
 
+// The menu's tab in the voice strip: three bars and the shortcut.
+component MenuTab inherits Rectangle {
+    in property <bool> open;
+    in property <length> size;
+    callback toggle();
+    border-radius: Theme.radius;
+    background: open ? Theme.text : touch.has-hover ? Theme.steel.with-alpha(0.6) : Theme.steel.with-alpha(0.35);
+    animate background { duration: Theme.press; }
+    accessible-role: button;
+    accessible-label: Strings.menu-tab;
+    accessible-checked: open;
+    accessible-action-default => { root.toggle(); }
+    width: bars.width + label.preferred-width + 3 * Theme.s12;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggle(); }
+    }
+    bars := Rectangle {
+        x: Theme.s12;
+        y: (parent.height - self.height) / 2;
+        width: root.size;
+        height: root.size * 0.8;
+        for i in 3: Rectangle {
+            y: i * parent.height * 0.4;
+            height: parent.height * 0.2;
+            border-radius: 1.5px;
+            background: root.open ? Theme.steel : Theme.text-muted;
+        }
+    }
+    label := Text {
+        x: bars.x + bars.width + Theme.s12;
+        height: parent.height;
+        text: Strings.menu-key;
+        font-size: Theme.size-small;
+        font-weight: Theme.semibold;
+        color: root.open ? Theme.steel : Theme.text-muted;
+        vertical-alignment: center;
+    }
+}
+
 // The fixed-height strip at the bottom: microphone state and what was
 // entered or heard.
 export component VoiceStrip inherits Rectangle {
     in property <StripData> strip;
     in property <LayoutData> layout;
     in property <bool> keypad-open;
+    in property <bool> menu-open;
     callback toggle-keypad();
+    callback toggle-menu();
     background: Theme.plate;
     height: layout.strip-height;
     property <bool> alarm: strip.kind == StripKind.too-high || strip.kind == StripKind.impossible
@@ -693,12 +735,13 @@ export component VoiceStrip inherits Rectangle {
                 : root.strip.kind == StripKind.match-won ? Strings.match-won
                 : Strings.type-score;
         }
-        Text {
+        MenuTab {
             horizontal-stretch: 0;
-            text: Strings.shortcuts-hint;
-            font-size: Theme.size-small;
-            color: Theme.text-muted;
-            vertical-alignment: center;
+            open: root.menu-open;
+            size: Math.max(12px, Math.min(22px, root.layout.strip-height * 0.24));
+            height: Math.min(parent.height - 2 * Theme.s8, Theme.control-height + Theme.s8);
+            y: (parent.height - self.height) / 2;
+            toggle => { root.toggle-menu(); }
         }
         KeypadTab {
             horizontal-stretch: 0;
@@ -808,6 +851,7 @@ component ShortcutsOverlay inherits Rectangle {
                 [Strings.key-f, Strings.key-f-do],
                 [Strings.key-k, Strings.key-k-do],
                 [Strings.key-help, Strings.key-help-do],
+                [Strings.key-tab, Strings.key-tab-do],
                 [Strings.key-esc, Strings.key-esc-do],
             ]: HorizontalLayout {
                 spacing: Theme.s20;
@@ -829,49 +873,200 @@ component ShortcutsOverlay inherits Rectangle {
     }
 }
 
-component LeaveDialog inherits Rectangle {
-    callback keep();
-    callback save-leave();
-    callback abandon();
-    public function focus-first() { keep-btn.grab-focus(); }
-    background: Theme.scrim;
-    TouchArea { }
-    Dialog {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: Math.min(parent.width - 2 * Theme.s20, 560px);
-        height: box.preferred-height;
-        box := VerticalLayout {
-            padding: Theme.s32;
-            spacing: Theme.s20;
+// One row of the menu: a label and, for a setting, its state in words.
+// A TouchArea and no FocusScope: the first click counts, and the game keeps
+// keyboard focus; Rust moves the highlighted row (`current`).
+component MenuRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <string> state;
+    in property <bool> on;
+    in property <bool> current;
+    in property <bool> alarm;
+    callback activate();
+    accessible-role: button;
+    accessible-checked: root.on;
+    accessible-label: root.label;
+    accessible-action-default => { root.activate(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.activate(); }
+    }
+    Rectangle {
+        border-radius: Theme.radius;
+        background: touch.pressed ? Theme.text.with-alpha(0.14)
+            : root.current || touch.has-hover ? Theme.text.with-alpha(0.07) : transparent;
+        animate background { duration: Theme.press; }
+    }
+    FocusRing { shown: root.current; target-w: parent.width; target-h: parent.height; }
+    HorizontalLayout {
+        padding-left: Theme.s8;
+        padding-right: Theme.s8;
+        spacing: Theme.s12;
+        Text {
+            text: root.label;
+            font-size: Theme.size-body;
+            color: root.alarm ? Theme.alarm : Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if root.hint != "": Text {
+            text: root.hint;
+            font-size: Theme.size-small;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+        if root.state != "": Rectangle {
+            width: 52px;
+            height: 24px;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.radius;
+            background: root.on ? Theme.verdigris : Theme.steel;
             Text {
-                text: Strings.leave-title;
-                font-size: Theme.size-title;
+                text: root.state;
+                font-size: Theme.size-small;
+                font-weight: Theme.semibold;
+                color: root.on ? Theme.steel : Theme.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+component MenuSeparator inherits Rectangle {
+    height: Theme.s8 + 1px;
+    Rectangle { y: Theme.s4; height: 1px; background: Theme.steel; }
+}
+
+// The in-game menu (DESIGN.md "In-game menu"): a compact sheet above the
+// voice strip, on the side away from the active score.
+export component GameMenu inherits Rectangle {
+    in property <int> cursor;
+    in property <bool> confirm;
+    in property <[StatChoice]> stat-choices;
+    in property <bool> keypad-open;
+    in property <bool> keypad-pinned;
+    in property <length> row-h: Theme.control-height * 0.8;
+    // Index of the first item after the figures (see app.rs MenuItem).
+    property <int> k: stat-choices.length;
+    callback activate(int);
+    background: Theme.plate;
+    border-radius: 0;
+    // Clicks inside do not close it.
+    TouchArea { }
+    height: box.preferred-height;
+    box := VerticalLayout {
+        padding: Theme.s12;
+        spacing: 0;
+        HorizontalLayout {
+            padding-left: Theme.s8;
+            padding-right: Theme.s8;
+            padding-bottom: Theme.s4;
+            Text {
+                text: Strings.menu;
+                font-size: Theme.size-large;
                 font-weight: Theme.semibold;
                 color: Theme.text;
+                vertical-alignment: center;
             }
             Text {
-                text: Strings.leave-body;
+                text: Strings.menu-esc;
+                font-size: Theme.size-small;
+                color: Theme.text-muted;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+        }
+        // While asking to end the match, only the question and the ways
+        // out stay.
+        if !root.confirm: HorizontalLayout {
+            padding-left: Theme.s8;
+            Text {
+                text: Strings.panel-stats;
+                font-size: Theme.size-small;
+                color: Theme.text-muted;
+                height: self.preferred-height + Theme.s4;
+                vertical-alignment: center;
+            }
+        }
+        if !root.confirm: VerticalLayout {
+            for c[i] in root.stat-choices: MenuRow {
+                height: root.row-h;
+                label: Strings.stat-name(c.kind);
+                state: c.on ? Strings.on : Strings.off;
+                on: c.on;
+                current: root.cursor == i;
+                activate => { root.activate(i); }
+            }
+            MenuSeparator { }
+            MenuRow {
+                height: root.row-h;
+                label: Strings.menu-keypad;
+                hint: Strings.keypad-key;
+                state: root.keypad-open ? Strings.on : Strings.off;
+                on: root.keypad-open;
+                current: !root.confirm && root.cursor == root.k;
+                activate => { root.activate(root.k); }
+            }
+            MenuRow {
+                height: root.row-h;
+                label: Strings.menu-pin;
+                state: root.keypad-pinned ? Strings.on : Strings.off;
+                on: root.keypad-pinned;
+                current: !root.confirm && root.cursor == root.k + 1;
+                activate => { root.activate(root.k + 1); }
+            }
+        }
+        MenuSeparator { }
+        MenuRow {
+            height: root.row-h;
+            label: Strings.menu-shortcuts;
+            hint: Strings.key-help;
+            current: !root.confirm && root.cursor == root.k + 2;
+            activate => { root.activate(root.k + 2); }
+        }
+        MenuRow {
+            height: root.row-h;
+            label: Strings.save-and-leave;
+            current: !root.confirm && root.cursor == root.k + 3;
+            activate => { root.activate(root.k + 3); }
+        }
+        if !root.confirm: MenuRow {
+            height: root.row-h;
+            label: Strings.end-match-now;
+            current: root.cursor == root.k + 4;
+            activate => { root.activate(root.k + 4); }
+        }
+        // Asked in place; Enter ends, Esc backs out.
+        if root.confirm: VerticalLayout {
+            padding: Theme.s8;
+            spacing: Theme.s8;
+            Text {
+                text: Strings.end-question;
                 font-size: Theme.size-body;
+                font-weight: Theme.semibold;
                 color: Theme.text;
                 wrap: word-wrap;
             }
             HorizontalLayout {
-                spacing: Theme.s12;
-                alignment: start;
-                keep-btn := Button {
-                    text: Strings.keep-playing;
-                    kind: ButtonKind.primary;
-                    clicked => { root.keep(); }
+                spacing: Theme.s8;
+                MenuRow {
+            height: root.row-h;
+                    label: Strings.end-match;
+                    current: root.cursor == 0;
+                    alarm: true;
+                    activate => { root.activate(100); }
                 }
-                Button {
-                    text: Strings.save-and-leave;
-                    clicked => { root.save-leave(); }
-                }
-                Button {
-                    text: Strings.abandon-match;
-                    kind: ButtonKind.quiet;
-                    clicked => { root.abandon(); }
+                MenuRow {
+            height: root.row-h;
+                    label: Strings.keep-playing;
+                    current: root.cursor == 1;
+                    activate => { root.activate(101); }
                 }
             }
         }
@@ -888,7 +1083,10 @@ export component GameScreen inherits Rectangle {
     in property <bool> uses-sets;
     in property <bool> stats-open;
     in property <bool> shortcuts-open;
-    in property <bool> leave-open;
+    in property <bool> menu-open;
+    in property <int> menu-cursor;
+    in property <bool> menu-confirm;
+    in property <[StatChoice]> stat-choices;
     in property <bool> keypad-open;
     in property <bool> keypad-pinned;
     in property <[StatRow]> stat-rows;
@@ -899,9 +1097,9 @@ export component GameScreen inherits Rectangle {
     callback key(string) -> bool;
     callback answer(int);
     callback toggle-pin();
-    callback leave-keep();
-    callback leave-save();
-    callback leave-abandon();
+    callback open-menu();
+    callback close-menu();
+    callback menu-activate(int);
     callback close-shortcuts();
 
     public function focus-game() { scope.focus(); }
@@ -946,10 +1144,6 @@ export component GameScreen inherits Rectangle {
         layout.arrangement <= 1 ? body-h
             : layout.arrangement == 2 ? (slot == 0 ? body-h : body-h / Math.max(1, n - 1))
             : (slot == 0 ? body-h * layout.active-share : body-h * (1 - layout.active-share) / Math.max(1, n - 1))
-    }
-
-    changed leave-open => {
-        if leave-open { leave.focus-first(); } else { scope.focus(); }
     }
 
     scope := FocusScope {
@@ -1005,7 +1199,9 @@ export component GameScreen inherits Rectangle {
         strip: root.strip;
         layout: root.full-layout;
         keypad-open: root.keypad-open;
+        menu-open: root.menu-open;
         toggle-keypad => { root.key("k"); }
+        toggle-menu => { root.open-menu(); }
     }
 
     if root.stats-open: StatsOverlay {
@@ -1018,10 +1214,27 @@ export component GameScreen inherits Rectangle {
         close => { root.close-shortcuts(); }
     }
 
-    leave := LeaveDialog {
-        visible: root.leave-open;
-        keep => { root.leave-keep(); }
-        save-leave => { root.leave-save(); }
-        abandon => { root.leave-abandon(); }
+    // The menu sits above the strip on the side away from the active
+    // score; a click anywhere else closes it.
+    property <bool> menu-left: layout.arrangement == 1 && n == 2 && panels[1].active;
+    if root.menu-open: TouchArea {
+        height: root.body-h;
+        clicked => { root.close-menu(); }
+    }
+    if root.menu-open: GameMenu {
+        // As narrow as the other panel allows, so it covers as little of
+        // the active score as possible.
+        width: Math.min(root.width - 2 * Theme.s12, clamp(
+            (root.layout.arrangement == 1 || root.layout.arrangement == 2 ? root.area-w - root.active-w : 0px) - 2 * Theme.s12,
+            280px, 360px));
+        row-h: clamp((root.body-h - 2 * Theme.s8 - 150px) / 11, 28px, Theme.control-height * 0.8);
+        x: root.menu-left ? Theme.s12 : root.width - self.width - Theme.s12;
+        y: Math.max(Theme.s8, root.body-h - self.height - Theme.s8);
+        cursor: root.menu-cursor;
+        confirm: root.menu-confirm;
+        stat-choices: root.stat-choices;
+        keypad-open: root.keypad-open;
+        keypad-pinned: root.keypad-pinned;
+        activate(i) => { root.menu-activate(i); }
     }
 }
