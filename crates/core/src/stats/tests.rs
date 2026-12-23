@@ -356,6 +356,49 @@ fn unknown_darts_at_double_leave_the_leg_out_of_checkout_percentage() {
 }
 
 #[test]
+fn rules_fix_darts_at_double_without_asking() {
+    // Solo 501 with double prompts off: 180 (321 left), 161 (160 left),
+    // 160 out in 3 darts. The 161 starts at 321, beyond reach of a one-dart
+    // finish: 0 darts at a double. Finishing 160 takes T20 T20 D20: after
+    // one dart at least 100 is left, so only the last dart stood on a
+    // double: exactly 1. (110 would not do: T20, a miss at the bull into
+    // S10, then D20 is 2 darts at a double.) Known without asking: 1/1.
+    let mut s = Script::new(501, &[HUMAN], 1);
+    s.score(180);
+    s.score(161);
+    s.checkout(160, 3, None);
+    let t = PlayerTotals::from_match(&s.state(), 0);
+    assert_eq!(t.checkout_percentage().to_string(), "100% (1/1)");
+    assert_eq!(t.checkout_coverage().to_string(), "100% (1/1)");
+}
+
+#[test]
+fn checkout_chances_need_no_double_data() {
+    // Two solo 301 legs (first to 2), prompts off.
+    // Leg 1: 180 (121 left, a finishable score), 81 (40), 40 out.
+    //   Visits starting on a finishable score: 121 and 40 → 2 chances, 1 out.
+    // Leg 2: 140 (161, finishable), 0 (161), 141 (20), 20 out.
+    //   Chances: 161, 161, 20 → 3 chances, 1 out. (301 itself is not.)
+    // Checkout chances: 2 / 5 = "40% (2/5)".
+    // Coverage: leg 1 unknown (the 81 from 121 may have aimed at the bull),
+    // leg 2 unknown too (the 0 from 161 is fixed at 0 — no dart can reach
+    // a one-dart finish from 161 — but the 141 from 161 could pass 50 → 40%
+    // stays unknown) → "—" with coverage 0 of 2 legs.
+    let mut s = Script::new(301, &[HUMAN], 2);
+    s.score(180);
+    s.score(81);
+    s.checkout(40, 1, None);
+    s.score(140);
+    s.score(0);
+    s.score(141);
+    s.checkout(20, 1, None);
+    let t = PlayerTotals::from_match(&s.state(), 0);
+    assert_eq!(t.checkout_chances().to_string(), "40% (2/5)");
+    assert_eq!(t.checkout_percentage().to_string(), "—");
+    assert_eq!(t.checkout_coverage().to_string(), "0% (0/2)");
+}
+
+#[test]
 fn voided_visits_do_not_count() {
     // Solo 301: 180, then 100 voided, then the solo_301 visits continue.
     // Statistics equal solo_301 exactly: 301 / 15 × 3 = 60.2.

@@ -5,9 +5,9 @@
 //! event against the rules and refuses it, leaving the state unchanged, if it
 //! does not fit.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use crate::dart::Dart;
 use crate::event::{
@@ -647,7 +647,7 @@ pub fn reachable(points: u16, n: u8) -> bool {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Kind {
     Checkout,
     Normal(u16),
@@ -666,6 +666,29 @@ fn check_double_attempts(remaining: u16, visit: &Visit, kind: Kind) -> Result<()
 
 /// The possible number of darts at a double for a visit entered as a total.
 fn double_attempt_range(remaining: u16, darts_thrown: u8, kind: Kind) -> RangeInclusive<u8> {
+    // No dart can stand on a one-dart finish (50 or less) when even the
+    // earlier darts cannot bring the score that low: nothing to enumerate.
+    let reach = 50 + 60 * u16::from(darts_thrown.saturating_sub(1));
+    if remaining > reach && !matches!(kind, Kind::Checkout) {
+        return 0..=0;
+    }
+    type Key = (u16, u8, Kind);
+    static CACHE: OnceLock<Mutex<HashMap<Key, RangeInclusive<u8>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = (remaining, darts_thrown, kind);
+    if let Some(r) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+        return r;
+    }
+    let r = enumerate_attempt_range(remaining, darts_thrown, kind);
+    if let Ok(mut c) = cache.lock() {
+        c.insert(key, r.clone());
+    }
+    r
+}
+
+/// Enumerates every dart sequence consistent with the visit; see
+/// [`double_attempt_range`].
+fn enumerate_attempt_range(remaining: u16, darts_thrown: u8, kind: Kind) -> RangeInclusive<u8> {
     let mut lo = u8::MAX;
     let mut hi = 0u8;
     let all = Dart::all();

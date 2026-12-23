@@ -24,7 +24,8 @@ use std::fmt;
 
 use crate::dart::Dart;
 use crate::event::{PlayerId, PlayerKind};
-use crate::x01::{Leg, LegVisit, MatchState};
+use crate::totals;
+use crate::x01::{Leg, LegVisit, MatchState, darts_at_double_range};
 
 #[cfg(test)]
 mod tests;
@@ -225,6 +226,11 @@ pub struct PlayerTotals {
     /// Legs left out of `checkout` because a visit's darts at a double were
     /// unknown.
     pub checkout_unknown_legs: u32,
+    /// Legs that count towards `checkout` (all darts at a double known).
+    pub checkout_known_legs: u32,
+    /// Checkouts out of visits that started on a score finishable in one
+    /// visit. Needs no darts-at-double data, so it is always available.
+    pub checkout_chances: Ratio,
     /// Legs finished by this player (= legs won, solo legs included).
     pub checkouts: u32,
     /// Highest remaining score finished in one visit.
@@ -305,6 +311,9 @@ impl PlayerTotals {
                     None => {}
                 }
             }
+            if totals::is_checkout(v.remaining_before) {
+                self.checkout_chances += Ratio::new(u32::from(v.checkout), 1);
+            }
             if v.checkout {
                 doubles_hit += 1;
                 self.checkouts += 1;
@@ -321,7 +330,10 @@ impl PlayerTotals {
             }
         }
         match at_double {
-            Some(attempts) => self.checkout += Ratio::new(doubles_hit, attempts),
+            Some(attempts) => {
+                self.checkout += Ratio::new(doubles_hit, attempts);
+                self.checkout_known_legs += 1;
+            }
             None => self.checkout_unknown_legs += 1,
         }
 
@@ -354,6 +366,8 @@ impl PlayerTotals {
         self.first9_darts += other.first9_darts;
         self.checkout += other.checkout;
         self.checkout_unknown_legs += other.checkout_unknown_legs;
+        self.checkout_known_legs += other.checkout_known_legs;
+        self.checkout_chances += other.checkout_chances;
         self.checkouts += other.checkouts;
         self.highest_checkout = self.highest_checkout.max(other.highest_checkout);
         self.checkouts_100_plus += other.checkouts_100_plus;
@@ -396,6 +410,24 @@ impl PlayerTotals {
         self.checkout
     }
 
+    /// How much of the play `checkout_percentage` is based on: legs with
+    /// complete darts-at-double data out of all legs played. Show it beside
+    /// the percentage when not every leg is covered, e.g. "from 8 of 10
+    /// legs".
+    pub fn checkout_coverage(&self) -> Ratio {
+        Ratio::new(
+            self.checkout_known_legs,
+            self.checkout_known_legs + self.checkout_unknown_legs,
+        )
+    }
+
+    /// Checkouts per visit that began on a finishable score. Shown in place
+    /// of the checkout percentage when darts at a double are unknown (double
+    /// prompts off), labelled as checkout chances.
+    pub fn checkout_chances(&self) -> Ratio {
+        self.checkout_chances
+    }
+
     /// Mean counted darts over won legs.
     pub fn darts_per_leg(&self) -> Option<f64> {
         (self.legs_finished > 0)
@@ -412,9 +444,9 @@ impl PlayerTotals {
 ///
 /// In order: the entered count; the count along individually entered darts
 /// (every dart thrown while the score was a one-dart finish, the usual
-/// convention); 1 for a one-dart checkout; 0 when no dart can have been
-/// thrown from a one-dart finish (more than 50 left after the visit, or
-/// more than 50 + 60 per earlier dart before it). Anything else is unknown.
+/// convention); otherwise the number the rules fix for a total, when only
+/// one value is possible (e.g. 0 for a visit that never reached a one-dart
+/// finish, 1 for a 170 checkout). Anything else is unknown.
 fn known_darts_at_double(v: &LegVisit) -> Option<u8> {
     if let Some(k) = v.visit.darts_at_double {
         return Some(k);
@@ -430,13 +462,13 @@ fn known_darts_at_double(v: &LegVisit) -> Option<u8> {
         }
         return Some(n);
     }
-    let thrown = v.visit.darts_thrown;
-    if v.checkout && thrown == 1 {
-        return Some(1);
-    }
-    let out_of_reach = u16::from(thrown.saturating_sub(1)) * 60 + 50;
-    let never_on_a_double = !v.checkout && !v.visit.bust && v.remaining_after > 50;
-    (never_on_a_double || v.remaining_before > out_of_reach).then_some(0)
+    let range = darts_at_double_range(
+        v.remaining_before,
+        v.visit.points,
+        v.visit.darts_thrown,
+        v.visit.bust,
+    );
+    (range.start() == range.end()).then(|| *range.start())
 }
 
 /// Who a player faced in a match, for filtering statistics.
