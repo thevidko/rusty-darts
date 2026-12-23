@@ -1,0 +1,9 @@
+[package]
+name = "darts-core"
+description = "Darts rules, events, statistics and checkouts. No I/O, UI or clock."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

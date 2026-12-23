@@ -1,0 +1,20 @@
+[package]
+name = "darts-voice"
+description = "Microphone capture, speech recognition and spoken text to darts commands."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+darts-core.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+hound.workspace = true
+cpal.workspace = true
+libloading.workspace = true
+
+[lints]
+workspace = true

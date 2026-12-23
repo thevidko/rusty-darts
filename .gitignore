@@ -1,0 +1,6 @@
+/target
+/models/
+/samples/
+/reports/
+*.wav
+!/assets/**/*.wav
