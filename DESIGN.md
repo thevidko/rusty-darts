@@ -54,7 +54,7 @@ Sizes on the game screen follow the window height. They must stay readable from 
 
 | Role | Font size |
 |---|---|
-| Active player's remaining score | 45–55% of window height, limited by panel width |
+| Active player's remaining score | 40–48% of window height, limited by panel width |
 | Opponent's remaining score | 18–22% |
 | Checkout route | 9–11% |
 | Heard phrase, player name | 6–7% |
@@ -100,6 +100,11 @@ Two players:
 - The active player is shown by panel width, score size and the checkout route, so color is never the only cue.
 - Show the checkout route only when one exists. The next dart is full strength; later darts are at 70% opacity. Without a route, leave the space empty.
 - Averages are quiet. Extra statistics open with `S` and close by themselves on the next visit.
+- **Panel statistics are configurable** in Settings › Game: choose which quiet figures each panel shows, for example match average, leg average, first 9, last visit, darts thrown in the leg, visit (round) number, checkout %. Default: last visit, match average, darts thrown. They stay at the quiet size and are dropped first in narrow windows.
+
+### On-screen keypad
+
+For mouse or touch, and keyboards whose number keys do not send digits, a numeric keypad slides in from the right edge of the game screen: 0–9, delete, Enter, Bust and Undo, with large keys. A tab on the edge or the `K` key opens it; it slides back after a visit is recorded unless pinned. It never covers the active player's remaining score: the panels make room while it is open.
 
 Other player counts:
 
@@ -130,18 +135,19 @@ Ignored background talk shows nothing.
 
 ## Motion
 
-Motion shows what changed in the game. Nothing moves while the user is aiming, except the microphone dot.
+Motion shows what changed in the game, and it should feel playful: springy, alive, a little physical, like metal reacting. It stays on the game's events. Nothing moves while the user is aiming, except the microphone dot.
 
 | Event | Motion |
 |---|---|
-| Score recorded | rust rises to the new level, 400 ms, ease-out; the number changes at once |
-| Turn change | panel widths swap, 200 ms, after the rust settles |
-| Bust | rust jumps to the top, then falls back, 500 ms; the word “Bust” appears |
-| Undo | rust falls back, 250 ms |
-| 180 | the panel shows “180” edge to edge for 1.2 s |
-| Leg won | rust fills the panel, holds for 800 ms, then falls away to bare steel for the next leg |
+| Score recorded | the remaining score counts down from the old value to the new one, about 600 ms, fast at first and slowing into place; the rust rises with it and settles with a small overshoot |
+| Turn change | panel widths swap with a soft spring, about 300 ms, after the count settles; the new active score grows into place |
+| Bust | the panel shakes briefly, rust jumps to the top and falls back, about 600 ms; the word “Bust” drops in |
+| Undo | the number counts back up and the rust falls back, about 300 ms |
+| 180 | “180” bursts in edge to edge with a bounce, holds about 1.2 s |
+| Leg won | rust fills the panel, small rust flakes fall off as it holds about 800 ms, then it falls away to bare steel for the next leg |
+| Typed or tapped digit | the digit pops into the voice strip |
 
-Input is never blocked by an animation. With reduced motion on, every change is instant and the words remain.
+The final number is always readable within the animation time; the counting never delays recording. Input is never blocked by an animation: a new score jumps straight to the next count. With reduced motion on, every change is instant and the words remain.
 
 ## Other screens
 
@@ -176,8 +182,11 @@ Bots are named by condition, with their average always visible:
 | `M` | mute or unmute the microphone |
 | `S` | match statistics |
 | `F` | full screen |
+| `K` | show or hide the on-screen keypad |
 | `?` | show all shortcuts |
 | `Esc` | close or go back; ask before leaving a match |
+
+Number pad keys work with Num Lock off too: on the game screen their navigation meanings (End = 1, Down = 2 …) are read as digits.
 
 Typed digits appear in the voice strip, so voice and keyboard feel like the same input. The focus outline is 2 px in `text` with a 2 px gap and is always visible.
 
