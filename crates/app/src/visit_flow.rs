@@ -116,7 +116,6 @@ impl VisitFlow {
     }
 
     /// The question being asked.
-    #[cfg(test)]
     pub fn question(&self) -> Option<&Question> {
         self.asking.as_ref()
     }

@@ -13,6 +13,7 @@ use crate::headless::key_text;
 use crate::prefs::Setup;
 use crate::session::now;
 use crate::visit_flow::{Entry, Step, VisitFlow};
+use crate::voice::ui as voice_ui;
 use crate::{AppWindow, Screen};
 
 pub const SCREENS: &[&str] = &[
@@ -48,6 +49,23 @@ pub const SCREENS: &[&str] = &[
     "settings",
     "statistics",
     "about",
+    "mic-starting",
+    "mic-listening",
+    "mic-caller",
+    "mic-muted",
+    "mic-paused",
+    "mic-no-mic",
+    "mic-lost",
+    "mic-no-model",
+    "heard",
+    "not-now",
+    "remaining",
+    "declined",
+    "confirm",
+    "confirm-either",
+    "confirm-checkout",
+    "settings-voice",
+    "settings-voice-error",
 ];
 
 /// With `RUSTY_DARTS_SNAPSHOT=<file.ppm>`, renders the window into that file
@@ -197,9 +215,82 @@ const CHECKOUT: &[u16] = &[180, 60, 140, 85, 125, 100];
 /// P1 at 250 to throw, P2 at 321.
 const TWO_FIFTY: &[u16] = &[100, 60, 81, 45, 70, 75];
 
+/// Pretends voice is running: the model loaded and the microphone open.
+fn voice_on(ui: &AppWindow, app: &mut App) {
+    use crate::voice::service::MicStatus;
+    use crate::voice::{EngineState, models};
+    let m = models::measured(models::DEFAULT_MODEL).expect("measured");
+    app.voice
+        .ready(darts_voice::phrases::PhraseBook::full(), m.thresholds);
+    app.voice.report = Some(Default::default());
+    app.voice.engine = EngineState::Ready {
+        model: models::DEFAULT_MODEL.into(),
+    };
+    app.voice.mic = MicStatus::Listening {
+        device: "USB PnP Audio Device, USB Audio".into(),
+    };
+    app.voice.level = 0.55;
+    voice_ui::sync(ui, app);
+}
+
+fn say(ui: &AppWindow, shared: &Shared, text: &str, confidence: f32) {
+    use darts_voice::recognizer::{Recognition, Word};
+    let mut a = shared.borrow_mut();
+    let app = &mut *a;
+    let r = Recognition {
+        text: text.into(),
+        words: text
+            .split(' ')
+            .map(|w| Word {
+                word: w.into(),
+                confidence,
+                start: 0.5,
+                end: 0.8,
+            })
+            .collect(),
+        alternatives: Vec::new(),
+    };
+    voice_ui::sync(ui, app);
+    let ctx = voice_ui::context(ui, app);
+    let action = app.voice.ctl.heard(app.voice.ctl.generation(), &r, ctx);
+    voice_ui::apply(ui, shared, app, action);
+}
+
+fn demo_models() -> Vec<crate::voice::models::FoundModel> {
+    [
+        "vosk-model-en-us-0.22-lgraph",
+        "vosk-model-small-en-us-0.15",
+        "vosk-model-en-us-0.42-gigaspeech-lgraph",
+    ]
+    .map(|id| crate::voice::models::FoundModel {
+        id: id.into(),
+        dir: std::path::PathBuf::from("models").join(id),
+    })
+    .to_vec()
+}
+
 pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> {
     shared.borrow_mut().freeze = true;
     let duo = &NAMES[..2];
+    if let Some(state) = screen.strip_prefix("mic-") {
+        use crate::voice::EngineState;
+        use crate::voice::service::{MicStatus, Problem};
+        start(ui, shared, duo, 501, 3, TWO_FIFTY);
+        let mut a = shared.borrow_mut();
+        voice_on(ui, &mut a);
+        match state {
+            "starting" => a.voice.engine = EngineState::Starting,
+            "caller" => a.voice.caller_speaking = true,
+            "muted" => a.prefs.voice_muted = true,
+            "paused" => a.voice.ctl.paused = true,
+            "no-mic" => a.voice.mic = MicStatus::Unavailable("no input device".into()),
+            "lost" => a.voice.mic = MicStatus::Lost("the microphone stopped".into()),
+            "no-model" => a.voice.engine = EngineState::Failed(Problem::NoModel),
+            _ => {}
+        }
+        voice_ui::push_mic(ui, &a);
+        return Ok(());
+    }
     match screen {
         "empty-home" => app::show_home(ui, &mut shared.borrow_mut()),
         "home" => {
@@ -350,6 +441,77 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
         "about" => {
             ui.set_screen(Screen::Settings);
             ui.set_about_open(true);
+        }
+        "heard" => {
+            start(ui, shared, duo, 501, 3, TWO_FIFTY);
+            voice_on(ui, &mut shared.borrow_mut());
+            say(ui, shared, "one hundred and forty", 0.97);
+        }
+        "not-now" => {
+            start(ui, shared, duo, 501, 3, CHECKOUT);
+            voice_on(ui, &mut shared.borrow_mut());
+            say(ui, shared, "sixty", 0.97);
+        }
+        "remaining" => {
+            start(ui, shared, duo, 501, 3, TWO_FIFTY);
+            voice_on(ui, &mut shared.borrow_mut());
+            say(ui, shared, "remaining", 0.97);
+        }
+        "declined" => {
+            start(ui, shared, duo, 501, 3, TWO_FIFTY);
+            voice_on(ui, &mut shared.borrow_mut());
+            say(ui, shared, "forty five", 0.6);
+            say(ui, shared, "no", 0.97);
+        }
+        "confirm" => {
+            start(ui, shared, duo, 501, 3, TWO_FIFTY);
+            voice_on(ui, &mut shared.borrow_mut());
+            say(ui, shared, "forty five", 0.6);
+        }
+        "confirm-either" => {
+            start(ui, shared, duo, 501, 3, TWO_FIFTY);
+            voice_on(ui, &mut shared.borrow_mut());
+            say(ui, shared, "forty", 0.6);
+        }
+        "confirm-checkout" => {
+            start(ui, shared, duo, 501, 3, CHECKOUT);
+            voice_on(ui, &mut shared.borrow_mut());
+            say(ui, shared, "fifty six", 0.97);
+        }
+        "settings-voice" | "settings-voice-error" => {
+            use crate::voice::TestHeard;
+            use darts_voice::Utterance;
+            use darts_voice::decision::Decision;
+            let mut a = shared.borrow_mut();
+            voice_on(ui, &mut a);
+            a.voice.models = demo_models();
+            a.voice.devices = vec![
+                "Default Audio Device".into(),
+                "PipeWire Sound Server".into(),
+                "HD-Audio Generic, ALCS1200A Analog".into(),
+                "USB PnP Audio Device, USB Audio".into(),
+                "Full HD webcam, USB Audio".into(),
+            ];
+            a.prefs.voice_device = Some("USB PnP Audio Device, USB Audio".into());
+            if screen == "settings-voice-error" {
+                a.voice.mic = crate::voice::service::MicStatus::Unavailable(
+                    "no input device named \"USB PnP Audio Device, USB Audio\"".into(),
+                );
+                a.voice.devices.truncate(3);
+                let (_, report) =
+                    darts_voice::phrases::PhraseBook::build(|w| w != "triple" && w != "remaining");
+                a.voice.report = Some(report);
+            } else {
+                a.voice.test = Some(TestHeard {
+                    text: "ton forty".into(),
+                    confidence: 0.93,
+                    decision: Decision::Accept(Utterance::Total(140)),
+                    latency_ms: Some(640),
+                });
+            }
+            ui.set_screen(Screen::Settings);
+            voice_ui::refresh_settings(ui, &a);
+            voice_ui::push_mic(ui, &a);
         }
         other => anyhow::bail!("unknown screen {other:?}; known: {}", SCREENS.join(", ")),
     }

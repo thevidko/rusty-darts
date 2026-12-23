@@ -10,6 +10,9 @@ pub const KEY_DOUBLE_PROMPTS: &str = "game.double_prompts";
 pub const KEY_LAST_SETUP: &str = "game.last_setup";
 pub const KEY_PANEL_STATS: &str = "game.panel_stats";
 pub const KEY_KEYPAD_PINNED: &str = "game.keypad_pinned";
+pub const KEY_VOICE_MUTED: &str = "voice.muted";
+pub const KEY_VOICE_DEVICE: &str = "voice.device";
+pub const KEY_VOICE_MODEL: &str = "voice.model";
 
 /// A quiet figure a player panel can show (DESIGN.md "Panel statistics").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -117,6 +120,12 @@ pub struct Prefs {
     pub panel_stats: Vec<PanelStat>,
     /// The on-screen keypad stays open after a visit.
     pub keypad_pinned: bool,
+    /// The microphone is muted (closed).
+    pub voice_muted: bool,
+    /// The chosen input device; `None` is the system default.
+    pub voice_device: Option<String>,
+    /// The chosen speech model (folder name); `None` is the default.
+    pub voice_model: Option<String>,
 }
 
 impl Default for Prefs {
@@ -128,6 +137,9 @@ impl Default for Prefs {
             last_setup: None,
             panel_stats: PanelStat::defaults(),
             keypad_pinned: false,
+            voice_muted: false,
+            voice_device: None,
+            voice_model: None,
         }
     }
 }
@@ -166,6 +178,21 @@ impl Prefs {
                 .ok()
                 .flatten()
                 .unwrap_or(d.keypad_pinned),
+            voice_muted: store
+                .setting(KEY_VOICE_MUTED)
+                .ok()
+                .flatten()
+                .unwrap_or(d.voice_muted),
+            voice_device: store
+                .setting::<Option<String>>(KEY_VOICE_DEVICE)
+                .ok()
+                .flatten()
+                .flatten(),
+            voice_model: store
+                .setting::<Option<String>>(KEY_VOICE_MODEL)
+                .ok()
+                .flatten()
+                .flatten(),
         }
     }
 
@@ -175,6 +202,9 @@ impl Prefs {
         store.set_setting(KEY_DOUBLE_PROMPTS, &self.double_prompts)?;
         store.set_setting(KEY_PANEL_STATS, &self.panel_stats)?;
         store.set_setting(KEY_KEYPAD_PINNED, &self.keypad_pinned)?;
+        store.set_setting(KEY_VOICE_MUTED, &self.voice_muted)?;
+        store.set_setting(KEY_VOICE_DEVICE, &self.voice_device)?;
+        store.set_setting(KEY_VOICE_MODEL, &self.voice_model)?;
         if let Some(s) = &self.last_setup {
             store.set_setting(KEY_LAST_SETUP, s)?;
         }
@@ -200,6 +230,9 @@ mod tests {
             }),
             panel_stats: vec![PanelStat::First9, PanelStat::Checkout],
             keypad_pinned: true,
+            voice_muted: true,
+            voice_device: Some("USB PnP Audio Device, USB Audio".into()),
+            voice_model: Some("vosk-model-en-us-0.22-lgraph".into()),
         };
         p.save(&store).unwrap();
         assert_eq!(Prefs::load(&store), p);

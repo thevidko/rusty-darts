@@ -6,7 +6,8 @@ import { Button, ButtonKind, FocusRing } from "widgets.slint";
 import { Keypad, KeypadTab } from "keypad.slint";
 import {
     PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
-    BannerData, BannerKind, StatRow, Flake, MotionKind, StatKind, StatChoice
+    BannerData, BannerKind, StatRow, Flake, MotionKind, StatKind, StatChoice,
+    MicData, MicKind, ConfirmData, ConfirmKind
 } from "types.slint";
 
 // Width of one digit cell relative to the font size (see layout.rs).
@@ -288,6 +289,116 @@ component QuestionView inherits Rectangle {
     }
 }
 
+// An answer to "Sixty?": a large label with its key below.
+component AnswerButton inherits Rectangle {
+    in property <string> label;
+    in property <string> key;
+    in property <length> size;
+    in property <bool> primary: true;
+    callback clicked();
+    width: Math.max(size * 2.2, label-text.preferred-width + size);
+    height: size * 1.5;
+    border-radius: Theme.radius;
+    background: primary ? Theme.text : Theme.plate;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        border-radius: Theme.radius;
+        background: touch.pressed ? Theme.steel.with-alpha(0.25)
+            : touch.has-hover ? Theme.steel.with-alpha(0.12) : transparent;
+        animate background { duration: Theme.press; }
+    }
+    label-text := Text {
+        y: parent.height * 0.12;
+        height: parent.height * 0.62;
+        width: parent.width;
+        text: root.label;
+        font-family: Theme.score-family;
+        font-weight: Theme.extrabold;
+        font-size: root.size * 0.8;
+        color: root.primary ? Theme.steel : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        y: parent.height * 0.70;
+        height: parent.height * 0.24;
+        width: parent.width;
+        text: root.key;
+        font-size: Math.max(Theme.size-small, root.size * 0.22);
+        font-weight: Theme.semibold;
+        color: root.primary ? Theme.steel : Theme.text-muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// "Sixty?" (DESIGN.md "Voice strip", Unsure): the guess takes over the
+// active panel at score size; nothing changes until it is answered.
+component ConfirmView inherits Rectangle {
+    in property <ConfirmData> confirm;
+    in property <LayoutData> layout;
+    callback answer(int);
+    background: Theme.steel;
+    TouchArea { }
+    property <bool> either: confirm.kind == ConfirmKind.either;
+    property <string> big: either ? Strings.either(confirm.low, confirm.high)
+        : confirm.kind == ConfirmKind.total ? Strings.guess(confirm.guess)
+        : Strings.guess-words(confirm.text);
+    property <length> button: clamp(Math.min(self.height * 0.13, (self.width - 2 * Theme.s20) / (either ? 8.5 : 6)), 24px, 120px);
+    VerticalLayout {
+        padding: Theme.s20;
+        spacing: root.layout.name * 0.4;
+        alignment: center;
+        Text {
+            text: Strings.unsure-title;
+            font-size: root.layout.name;
+            font-weight: Theme.semibold;
+            color: Theme.text-muted;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.big;
+            font-family: Theme.score-family;
+            font-weight: Theme.extrabold;
+            font-size: Math.min(root.layout.active-score * 0.8,
+                (root.width - 2 * Theme.s20) / Math.max(2, root.big.character-count * 0.47));
+            color: Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: root.button * 0.4;
+            AnswerButton {
+                label: root.either ? root.confirm.low : Strings.yes;
+                key: "1";
+                size: root.button;
+                clicked => { root.answer(1); }
+            }
+            AnswerButton {
+                label: root.either ? root.confirm.high : Strings.no;
+                key: "2";
+                size: root.button;
+                primary: root.either;
+                clicked => { root.answer(2); }
+            }
+            if root.either: AnswerButton {
+                label: Strings.neither;
+                key: "Esc";
+                size: root.button;
+                primary: false;
+                clicked => { root.answer(0); }
+            }
+        }
+    }
+}
+
 export component PlayerPanel inherits Rectangle {
     in property <PanelData> data;
     in property <LayoutData> layout;
@@ -298,11 +409,13 @@ export component PlayerPanel inherits Rectangle {
     in property <MotionKind> motion;
     in property <BannerData> banner;
     in property <QuestionData> question;
+    in property <ConfirmData> confirm;
     in property <bool> uses-sets;
     // 0 for the active (or focused) player, then the throwing order.
     in property <int> slot;
     in property <duration> swap-delay;
     callback answer(int);
+    callback confirm-answer(int);
 
     // Turn change: the panel moves from one slot to the next with a spring
     // once the count has settled. `blend` runs 0 → 1 (with overshoot)
@@ -643,6 +756,11 @@ export component PlayerPanel inherits Rectangle {
         layout: root.layout;
         answer(n) => { root.answer(n); }
     }
+    if root.data.active && root.confirm.kind != ConfirmKind.none: ConfirmView {
+        confirm: root.confirm;
+        layout: root.layout;
+        answer(n) => { root.confirm-answer(n); }
+    }
 }
 
 // The menu's tab in the voice strip: three bars and the shortcut.
@@ -685,19 +803,133 @@ component MenuTab inherits Rectangle {
     }
 }
 
+// The microphone state as an icon: a dot that reacts to the voice while
+// listening, hollow while the caller speaks or voice is starting, struck
+// through when muted, two bars when paused, "!" on an error.
+component MicIcon inherits Rectangle {
+    in property <MicKind> kind;
+    in property <float> level;
+    in property <length> size;
+    width: size;
+    height: size;
+    property <bool> error: kind == MicKind.no-mic || kind == MicKind.lost || kind == MicKind.no-model
+        || kind == MicKind.no-library || kind == MicKind.failed;
+    property <float> pulse: kind == MicKind.listening ? level : 0;
+    animate pulse { duration: 90ms; easing: ease-out; }
+    if root.kind == MicKind.listening: Rectangle {
+        width: root.size * (0.62 + 0.38 * root.pulse);
+        height: self.width;
+        x: (root.size - self.width) / 2;
+        y: (root.size - self.height) / 2;
+        border-radius: self.width / 2;
+        background: Theme.verdigris;
+    }
+    if root.kind == MicKind.caller || root.kind == MicKind.starting || root.kind == MicKind.off
+        || root.kind == MicKind.muted: Rectangle {
+        width: root.size * 0.62;
+        height: self.width;
+        x: (root.size - self.width) / 2;
+        y: (root.size - self.height) / 2;
+        border-radius: self.width / 2;
+        border-width: Math.max(2px, root.size * 0.12);
+        border-color: root.kind == MicKind.caller ? Theme.verdigris : Theme.text-muted;
+    }
+    if root.kind == MicKind.muted: Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 1;
+        viewbox-height: 1;
+        commands: "M 0.12 0.88 L 0.88 0.12";
+        stroke: Theme.text-muted;
+        stroke-width: Math.max(2px, root.size * 0.12);
+    }
+    if root.kind == MicKind.paused: HorizontalLayout {
+        padding: root.size * 0.2;
+        spacing: root.size * 0.18;
+        Rectangle { background: Theme.text-muted; border-radius: 1px; }
+        Rectangle { background: Theme.text-muted; border-radius: 1px; }
+    }
+    if root.error: Rectangle {
+        border-radius: self.width / 2;
+        background: Theme.alarm;
+        Text {
+            text: "!";
+            font-weight: Theme.extrabold;
+            font-size: parent.height * 0.75;
+            color: Theme.plate;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The microphone control at the strip's left: icon and word. A click (or
+// M) mutes and unmutes, or tries again after an error.
+component MicControl inherits Rectangle {
+    in property <MicData> mic;
+    in property <length> text-size;
+    callback clicked();
+    property <bool> error: mic.kind == MicKind.no-mic || mic.kind == MicKind.lost || mic.kind == MicKind.no-model
+        || mic.kind == MicKind.no-library || mic.kind == MicKind.failed;
+    border-radius: Theme.radius;
+    background: touch.has-hover && mic.kind != MicKind.off ? Theme.steel.with-alpha(0.35) : transparent;
+    animate background { duration: Theme.press; }
+    width: row.preferred-width;
+    accessible-role: button;
+    accessible-label: Strings.mic-word(mic.kind);
+    accessible-description: Strings.mic-action(mic.kind);
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        enabled: root.mic.kind != MicKind.off;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    row := HorizontalLayout {
+        padding-left: Theme.s8;
+        padding-right: Theme.s8;
+        spacing: root.text-size * 0.3;
+        MicIcon {
+            kind: root.mic.kind;
+            level: root.mic.level;
+            size: root.text-size * 0.62;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: Strings.mic-word(root.mic.kind);
+            font-size: root.text-size * 0.6;
+            font-weight: root.mic.kind == MicKind.listening ? Theme.semibold : Theme.regular;
+            color: root.error ? Theme.alarm : root.mic.kind == MicKind.listening ? Theme.text : Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
 // The fixed-height strip at the bottom: microphone state and what was
 // entered or heard.
 export component VoiceStrip inherits Rectangle {
     in property <StripData> strip;
+    in property <MicData> mic;
     in property <LayoutData> layout;
     in property <bool> keypad-open;
     in property <bool> menu-open;
     callback toggle-keypad();
     callback toggle-menu();
+    callback mic-control();
     background: Theme.plate;
     height: layout.strip-height;
+    property <bool> mic-error: strip.kind == StripKind.idle && (mic.kind == MicKind.no-mic || mic.kind == MicKind.lost
+        || mic.kind == MicKind.no-model || mic.kind == MicKind.no-library || mic.kind == MicKind.failed);
     property <bool> alarm: strip.kind == StripKind.too-high || strip.kind == StripKind.impossible
-        || strip.kind == StripKind.no-checkout || strip.kind == StripKind.save-failed;
+        || strip.kind == StripKind.no-checkout || strip.kind == StripKind.save-failed
+        || strip.kind == StripKind.not-now || strip.kind == StripKind.impossible-said
+        || strip.kind == StripKind.no-checkout-said || root.mic-error;
+    property <bool> voice-on: mic.kind == MicKind.listening || mic.kind == MicKind.caller;
+    // Room left for the message, from the parts' preferred sizes (not the
+    // layout's result, which depends on the message).
+    property <length> message-w: root.width - 5 * root.pad - mic-ctl.preferred-width
+        - menu-tab.preferred-width - keypad-tab.preferred-width
+        - (root.alarm && !root.mic-error ? root.text-size * 0.7 + root.pad : 0);
+    property <string> undo-hint: voice-on ? Strings.say-undo : Strings.press-undo;
     property <length> text-size: layout.name;
     property <length> pad: Math.max(Theme.s12, layout.name * 0.42);
     property <bool> typing: strip.kind == StripKind.typing;
@@ -715,26 +947,16 @@ export component VoiceStrip inherits Rectangle {
         padding-left: root.pad;
         padding-right: root.pad;
         spacing: root.pad;
-        // Microphone state: a hollow dot and words (voice comes later).
-        HorizontalLayout {
-            spacing: root.text-size * 0.3;
+        mic-ctl := MicControl {
             horizontal-stretch: 0;
-            Rectangle {
-                width: root.text-size * 0.42;
-                height: self.width;
-                y: (parent.height - self.height) / 2;
-                border-radius: self.width / 2;
-                border-width: Math.max(2px, self.width * 0.16);
-                border-color: Theme.text-muted;
-            }
-            Text {
-                text: Strings.voice-off;
-                font-size: root.text-size * 0.6;
-                color: Theme.text-muted;
-                vertical-alignment: center;
-            }
+            mic: root.mic;
+            text-size: root.text-size;
+            height: Math.min(parent.height - 2 * Theme.s8, Theme.control-height + Theme.s8);
+            y: (parent.height - self.height) / 2;
+            clicked => { root.mic-control(); }
         }
-        if root.alarm: Rectangle {
+        // An error of the microphone has its "!" in the icon already.
+        if root.alarm && !root.mic-error: Rectangle {
             width: root.text-size * 0.7;
             height: self.width;
             y: (parent.height - self.height) / 2;
@@ -783,14 +1005,28 @@ export component VoiceStrip inherits Rectangle {
         }
         if !root.typing: Text {
             horizontal-stretch: 1;
+            // The type shrinks (down to a floor) so a long message fits.
             vertical-alignment: center;
             overflow: elide;
-            font-size: root.text-size * 0.72;
+            font-size: clamp(root.message-w / Math.max(1, self.text.character-count * 0.6),
+                Math.max(13px, root.text-size * 0.38), root.text-size * 0.72);
             font-family: Theme.body-family;
             font-weight: Theme.semibold;
             color: root.alarm ? Theme.alarm : Theme.text;
-            text: root.strip.kind == StripKind.recorded ? Strings.recorded(root.strip.value) + "    " + Strings.press-undo
-                : root.strip.kind == StripKind.recorded-bust ? Strings.recorded-bust + "    " + Strings.press-undo
+            text: root.strip.kind == StripKind.recorded ? Strings.recorded(root.strip.value) + "    " + root.undo-hint
+                : root.strip.kind == StripKind.recorded-bust ? Strings.recorded-bust + "    " + root.undo-hint
+                : root.strip.kind == StripKind.heard ? Strings.heard(root.strip.text, root.strip.value) + "    " + root.undo-hint
+                : root.strip.kind == StripKind.heard-bust ? Strings.heard-bust(root.strip.text) + "    " + root.undo-hint
+                : root.strip.kind == StripKind.not-now ? Strings.not-now(root.strip.value, root.strip.value2)
+                : root.strip.kind == StripKind.impossible-said ? Strings.impossible-said(root.strip.value)
+                : root.strip.kind == StripKind.no-checkout-said ? Strings.no-checkout-said(root.strip.value)
+                : root.strip.kind == StripKind.remaining ? Strings.remaining-left(root.strip.text, root.strip.value)
+                : root.strip.kind == StripKind.asking ? (root.strip.value == 1 ? Strings.asking-either : Strings.asking)
+                : root.strip.kind == StripKind.declined ? Strings.declined
+                : root.strip.kind == StripKind.no-answer ? Strings.no-answer
+                : root.strip.kind == StripKind.paused ? Strings.paused-note
+                : root.strip.kind == StripKind.resumed ? Strings.resumed-note
+                : root.strip.kind == StripKind.question ? Strings.question-strip(root.strip.text)
                 : root.strip.kind == StripKind.too-high ? Strings.too-high(root.strip.value)
                 : root.strip.kind == StripKind.impossible ? Strings.impossible(root.strip.value)
                 : root.strip.kind == StripKind.no-checkout ? Strings.no-checkout(root.strip.value)
@@ -799,9 +1035,9 @@ export component VoiceStrip inherits Rectangle {
                 : root.strip.kind == StripKind.nothing-to-undo ? Strings.nothing-to-undo
                 : root.strip.kind == StripKind.save-failed ? Strings.save-failed
                 : root.strip.kind == StripKind.match-won ? Strings.match-won
-                : Strings.type-score;
+                : Strings.mic-hint(root.mic.kind);
         }
-        MenuTab {
+        menu-tab := MenuTab {
             horizontal-stretch: 0;
             open: root.menu-open;
             size: Math.max(12px, Math.min(22px, root.layout.strip-height * 0.24));
@@ -809,7 +1045,7 @@ export component VoiceStrip inherits Rectangle {
             y: (parent.height - self.height) / 2;
             toggle => { root.toggle-menu(); }
         }
-        KeypadTab {
+        keypad-tab := KeypadTab {
             horizontal-stretch: 0;
             open: root.keypad-open;
             size: Math.max(12px, Math.min(22px, root.layout.strip-height * 0.24));
@@ -1142,6 +1378,8 @@ export component GameMenu inherits Rectangle {
 export component GameScreen inherits Rectangle {
     in property <[PanelData]> panels;
     in property <StripData> strip;
+    in property <MicData> mic;
+    in property <ConfirmData> confirm;
     in property <QuestionData> question;
     in property <BannerData> banner;
     in property <int> flash-player: -1;
@@ -1169,6 +1407,8 @@ export component GameScreen inherits Rectangle {
     callback close-menu();
     callback menu-activate(int);
     callback close-shortcuts();
+    callback mic-control();
+    callback confirm-answer(int);
 
     public function focus-game() { scope.focus(); }
 
@@ -1235,7 +1475,9 @@ export component GameScreen inherits Rectangle {
         motion: root.motion;
         banner: root.banner;
         question: root.question;
+        confirm: root.confirm;
         answer(v) => { root.answer(v); }
+        confirm-answer(v) => { root.confirm-answer(v); }
         x: root.gx(self.from-slot, p.index) + (root.gx(self.to-slot, p.index) - root.gx(self.from-slot, p.index)) * self.blend;
         y: root.gy(self.from-slot) + (root.gy(self.to-slot) - root.gy(self.from-slot)) * self.blend;
         width: root.gw(self.from-slot) + (root.gw(self.to-slot) - root.gw(self.from-slot)) * self.blend;
@@ -1266,11 +1508,13 @@ export component GameScreen inherits Rectangle {
         y: root.body-h;
         width: root.width;
         strip: root.strip;
+        mic: root.mic;
         layout: root.full-layout;
         keypad-open: root.keypad-open;
         menu-open: root.menu-open;
         toggle-keypad => { root.key("k"); }
         toggle-menu => { root.open-menu(); }
+        mic-control => { root.mic-control(); }
     }
 
     if root.stats-open: StatsOverlay {

@@ -8,7 +8,8 @@ import {
     SectionTitle, Body, Muted, ScreenHeader, FocusRing
 } from "widgets.slint";
 import {
-    RecentRow, PickPlayer, PlayerRow, SummaryPlayerData, SummaryLegData, StatChoice, StatKind
+    RecentRow, PickPlayer, PlayerRow, SummaryPlayerData, SummaryLegData, StatChoice, StatKind,
+    MicData, MicKind, ChoiceItem, TestData, TestOutcome
 } from "types.slint";
 
 // A centred content column that scrolls when the window is short.
@@ -693,18 +694,120 @@ component ThemeChoice inherits HorizontalLayout {
     }
 }
 
+// One choice in a settings list (a microphone, a speech model): a title,
+// a quieter line below, and a mark when chosen. Enter or Space picks it.
+component ChoiceRow inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <string> badge;
+    in property <bool> selected;
+    callback picked();
+    min-height: Math.max(Theme.control-height, box.min-height);
+    border-radius: Theme.radius;
+    background: selected ? Theme.plate : touch.has-hover ? Theme.plate.with-alpha(0.5) : transparent;
+    accessible-role: button;
+    accessible-checked: selected;
+    accessible-label: title;
+    accessible-description: detail;
+    accessible-action-default => { root.picked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { fs.focus(); root.picked(); }
+    }
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.picked();
+                return accept;
+            }
+            reject
+        }
+    }
+    FocusRing { shown: fs.has-focus; target-w: parent.width; target-h: parent.height; }
+    box := HorizontalLayout {
+        padding: Theme.s8;
+        padding-left: Theme.s12;
+        spacing: Theme.s12;
+        // A radio mark: filled when chosen, so it is not colour alone.
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 9px;
+            border-width: 2px;
+            border-color: root.selected ? Theme.verdigris : Theme.text-muted;
+            if root.selected: Rectangle {
+                width: 8px;
+                height: 8px;
+                x: 5px;
+                y: 5px;
+                border-radius: 4px;
+                background: Theme.verdigris;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-size: Theme.size-body;
+                font-weight: root.selected ? Theme.semibold : Theme.regular;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            if root.detail != "": Text {
+                text: root.detail;
+                font-size: Theme.size-small;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+        }
+        if root.badge != "": Text {
+            text: root.badge;
+            font-size: Theme.size-small;
+            font-weight: Theme.semibold;
+            color: Theme.verdigris;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+    }
+}
+
 export component SettingsScreen inherits Page {
     in property <int> theme-mode;
     in property <bool> reduced-motion;
     in property <bool> double-prompts;
     in property <[StatChoice]> stat-choices;
+    in property <MicData> mic;
+    in property <bool> voice-muted;
+    in property <[ChoiceItem]> voice-devices;
+    in property <[ChoiceItem]> voice-models;
+    in property <string> voice-model;
+    in property <bool> voice-vocab-known;
+    in property <string> voice-missing;
+    in property <string> voice-fallbacks;
+    in property <TestData> voice-test;
+    callback set-voice-muted(bool);
+    callback choose-device(string);
+    callback choose-model(string);
+    callback voice-retry();
+    // The caller rows hold their own state until the caller is wired in.
+    property <bool> caller-muted;
+    property <int> caller-volume: 2;
+    property <bool> say-scores: true;
+    property <int> say-remaining: 1;
+    property <bool> say-busts: true;
+    property <bool> say-bots: true;
+    property <bool> mic-error: mic.kind == MicKind.no-mic || mic.kind == MicKind.lost || mic.kind == MicKind.no-model
+        || mic.kind == MicKind.no-library || mic.kind == MicKind.failed;
     callback back();
     callback set-stat(StatKind, bool);
     callback set-theme(int);
     callback set-reduced-motion(bool);
     callback set-double-prompts(bool);
     callback open-about();
-    public function focus-primary() { theme.focus-first(); }
+    public function focus-primary() { mute.grab-focus(); }
     escape => { root.back(); }
 
     ScreenHeader {
@@ -713,9 +816,147 @@ export component SettingsScreen inherits Page {
         back => { root.back(); }
     }
     SectionTitle { text: Strings.voice; }
-    Body { text: Strings.voice-coming; }
+    // State, as in the strip: icon colour is never the only cue.
+    HorizontalLayout {
+        spacing: Theme.s12;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Body {
+                text: Strings.mic-word(root.mic.kind) + (root.mic.device != "" ? " · " + root.mic.device : "");
+                font-weight: Theme.semibold;
+                color: root.mic-error ? Theme.alarm : Theme.text;
+            }
+            if root.mic.kind != MicKind.listening && root.mic.kind != MicKind.caller: Muted {
+                text: Strings.mic-hint(root.mic.kind);
+            }
+            if root.mic.detail != "": Muted { text: root.mic.detail; }
+        }
+        if root.mic-error: VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            Button {
+                text: Strings.try-again;
+                clicked => { root.voice-retry(); }
+            }
+        }
+    }
+    mute := Toggle {
+        label: Strings.mic-muted;
+        hint: Strings.mic-muted-hint;
+        checked: root.voice-muted;
+        on-text: Strings.on;
+        off-text: Strings.off;
+        toggled(v) => { root.set-voice-muted(v); }
+    }
+    // Live test: what is heard and what it would do in a match.
+    VerticalLayout {
+        spacing: Theme.s4;
+        Body { text: Strings.voice-test; font-weight: Theme.semibold; }
+        Muted { text: Strings.voice-test-hint; }
+        if root.voice-test.has: Body {
+            text: Strings.test-heard(root.voice-test.heard, root.voice-test.confidence) + "  " + Strings.test-latency(root.voice-test.latency-ms);
+        }
+        if root.voice-test.has: Muted { text: Strings.test-outcome(root.voice-test.outcome, root.voice-test.what); }
+    }
+    VerticalLayout {
+        spacing: Theme.s4;
+        Body { text: Strings.microphone; font-weight: Theme.semibold; }
+        if root.voice-devices.length <= 1 && root.voice-devices[0].detail == "": Muted { text: Strings.devices-loading; }
+        for d in root.voice-devices: ChoiceRow {
+            title: d.id == "" ? Strings.system-default(d.detail) : d.title;
+            detail: d.missing ? Strings.not-connected : "";
+            selected: d.selected;
+            picked => { root.choose-device(d.id); }
+        }
+    }
+    VerticalLayout {
+        spacing: Theme.s4;
+        Body { text: Strings.speech-model; font-weight: Theme.semibold; }
+        Muted { text: Strings.speech-model-hint; }
+        if root.voice-models.length == 0: Body { text: Strings.no-models; }
+        for m in root.voice-models: ChoiceRow {
+            title: m.title;
+            detail: m.measured ? Strings.model-stats(m.correct, m.wrong, m.asked, m.p95) : Strings.not-measured;
+            badge: m.active ? Strings.in-use : "";
+            selected: m.selected;
+            picked => { root.choose-model(m.id); }
+        }
+        if root.voice-vocab-known: Muted {
+            text: root.voice-missing == "" ? Strings.vocab-ok : Strings.vocab-missing(root.voice-missing);
+            color: root.voice-missing == "" ? Theme.text-muted : Theme.alarm;
+        }
+        if root.voice-vocab-known && root.voice-fallbacks != "": Muted { text: Strings.vocab-fallbacks(root.voice-fallbacks); }
+    }
+
     SectionTitle { text: Strings.caller; }
-    Body { text: Strings.caller-coming; }
+    Muted { text: Strings.caller-coming; }
+    VerticalLayout {
+        spacing: Theme.s4;
+        Body { text: Strings.caller-voice; font-weight: Theme.semibold; }
+        HorizontalLayout {
+            spacing: Theme.s12;
+            ChoiceRow {
+                title: Strings.caller-default-voice;
+                selected: true;
+            }
+            Button {
+                text: Strings.play-sample;
+                enabled: false;
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.s20;
+        Body { text: Strings.caller-volume; vertical-alignment: center; horizontal-stretch: 1; }
+        Segmented {
+            options: ["25%", "50%", "75%", "100%"];
+            current: root.caller-volume;
+            chosen(i) => { root.caller-volume = i; }
+        }
+    }
+    Toggle {
+        label: Strings.caller-mute;
+        checked: root.caller-muted;
+        on-text: Strings.on;
+        off-text: Strings.off;
+        toggled(v) => { root.caller-muted = v; }
+    }
+    VerticalLayout {
+        spacing: Theme.s4;
+        Body { text: Strings.announce; font-weight: Theme.semibold; }
+        Toggle {
+            label: Strings.announce-scores;
+            checked: root.say-scores;
+            on-text: Strings.on;
+            off-text: Strings.off;
+            toggled(v) => { root.say-scores = v; }
+        }
+        HorizontalLayout {
+            spacing: Theme.s20;
+            Body { text: Strings.announce-remaining; vertical-alignment: center; horizontal-stretch: 1; }
+            Segmented {
+                options: Strings.remaining-options;
+                current: root.say-remaining;
+                chosen(i) => { root.say-remaining = i; }
+            }
+        }
+        Toggle {
+            label: Strings.announce-busts;
+            checked: root.say-busts;
+            on-text: Strings.on;
+            off-text: Strings.off;
+            toggled(v) => { root.say-busts = v; }
+        }
+        Toggle {
+            label: Strings.announce-bots;
+            checked: root.say-bots;
+            on-text: Strings.on;
+            off-text: Strings.off;
+            toggled(v) => { root.say-bots = v; }
+        }
+    }
     SectionTitle { text: Strings.game; }
     Toggle {
         label: Strings.double-prompts;

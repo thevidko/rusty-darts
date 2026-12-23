@@ -10,6 +10,7 @@ mod rust_edge;
 mod session;
 mod view;
 mod visit_flow;
+mod voice;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -83,6 +84,17 @@ fn main() -> anyhow::Result<()> {
             demo::schedule_snapshot(&ui);
         }
         None => {
+            // The caller plugs in here: one handle that announces on the UI
+            // thread and gates the microphone while it speaks.
+            shared.borrow_mut().voice.set_caller(
+                Rc::new(voice::caller::Silent),
+                std::sync::Arc::new(voice::caller::Silent),
+            );
+            // Scripted runs (crash-resume checks) never open the microphone.
+            let scripted = std::env::var_os("RUSTY_DARTS_SCRIPT").is_some();
+            if !scripted && std::env::var_os("RUSTY_DARTS_NO_VOICE").is_none() {
+                voice::ui::start(&ui, &shared);
+            }
             app::show_home(&ui, &mut shared.borrow_mut());
             if let Ok(script) = std::env::var("RUSTY_DARTS_SCRIPT") {
                 demo::run_script(&ui, &shared, &script)?;

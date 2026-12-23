@@ -100,14 +100,113 @@ export enum StripKind {
     nothing-to-undo,
     save-failed,
     match-won,
+    // Voice: recorded what was heard (text: the words heard).
+    heard,
+    heard-bust,
+    // Voice: refused, with the reason. not-now: value2 is the remaining score.
+    not-now,
+    impossible-said,
+    no-checkout-said,
+    // "remaining": value left for text (the player's name).
+    remaining,
+    // "Sixty?" is open on the active panel.
+    asking,
+    // The question closed without recording.
+    declined,
+    no-answer,
+    paused,
+    resumed,
+    // A question after the visit is open (text: the words heard, if said).
+    question,
 }
 
 export struct StripData {
     kind: StripKind,
     value: int,
+    value2: int,
+    // Words heard, or a name.
+    text: string,
     // Typing: the digits before the last one, and the last one, which pops.
     digits: string,
     last: string,
+}
+
+// What the microphone is doing (DESIGN.md "Voice strip"). Always shown
+// with an icon and a word, never by colour alone.
+export enum MicKind {
+    // Voice not started (screenshots).
+    off,
+    // Loading the model or opening the microphone.
+    starting,
+    listening,
+    // The caller is speaking: what the microphone hears is ignored.
+    caller,
+    muted,
+    // "pause": listening only for "resume".
+    paused,
+    // No microphone could be opened; retrying.
+    no-mic,
+    // The microphone stopped working; retrying.
+    lost,
+    // No speech model or no Vosk library found.
+    no-model,
+    no-library,
+    // The model was found but did not load.
+    failed,
+}
+
+export struct MicData {
+    kind: MicKind,
+    // 0 (silence) to 1 (loud), while listening.
+    level: float,
+    device: string,
+    // The technical reason for an error, for settings.
+    detail: string,
+}
+
+// "Sixty?" on the active panel.
+export enum ConfirmKind { none, total, either, words }
+
+export struct ConfirmData {
+    kind: ConfirmKind,
+    // total: the guess. either: low and high ("14 or 40?").
+    guess: int,
+    low: int,
+    high: int,
+    // words: a command, e.g. "undo".
+    text: string,
+}
+
+// A row in a settings list (microphones, speech models).
+export struct ChoiceItem {
+    id: string,
+    title: string,
+    detail: string,
+    selected: bool,
+    // A chosen microphone that is not connected now.
+    missing: bool,
+    // Models: the one running now, and its measurements (numbers only).
+    active: bool,
+    measured: bool,
+    correct: string,
+    wrong: string,
+    asked: string,
+    p95: string,
+}
+
+// What the Settings › Voice test heard.
+export enum TestOutcome { none, record, ask, unsure, not-possible, not-understood }
+
+export struct TestData {
+    has: bool,
+    heard: string,
+    // Percent.
+    confidence: int,
+    outcome: TestOutcome,
+    // The number or command it would act on.
+    what: string,
+    // -1 when unknown.
+    latency-ms: int,
 }
 
 export enum QuestionKind { none, checkout-dart, darts-at-double }

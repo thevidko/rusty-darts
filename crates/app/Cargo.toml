@@ -12,6 +12,8 @@ path = "src/main.rs"
 [dependencies]
 darts-core.workspace = true
 darts-storage.workspace = true
+darts-voice.workspace = true
+libloading.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

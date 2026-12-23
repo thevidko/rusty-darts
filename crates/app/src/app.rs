@@ -21,6 +21,8 @@ use crate::prefs::{PanelStat, Prefs, Setup, ThemeMode, set_panel_stat};
 use crate::session::{Session, SessionError, SystemSource, now};
 use crate::view::{self, average_text, game_view, summary_view};
 use crate::visit_flow::{Entry, Question, Refusal, Step, VisitFlow};
+use crate::voice::caller::{Say, Won};
+use crate::voice::ui as voice;
 use crate::{
     AppWindow, BannerData, BannerKind, Flake, LayoutData, MotionKind, PanelData,
     PanelStat as UiStat, PickPlayer, PlayerRow, QuestionData, QuestionKind, RecentRow, Screen,
@@ -109,6 +111,9 @@ pub struct App {
     pub pulses: Vec<(i32, BannerKind)>,
     pub keypad_open: bool,
     pub menu: MenuState,
+    pub voice: crate::voice::VoiceHub,
+    /// What voice heard for the visit being entered, shown once recorded.
+    pub heard: Option<String>,
 }
 
 /// The in-game menu (DESIGN.md "In-game menu"). Rust owns the cursor, so
@@ -178,6 +183,8 @@ impl App {
             pulses: Vec::new(),
             keypad_open: false,
             menu: MenuState::default(),
+            voice: crate::voice::VoiceHub::default(),
+            heard: None,
         }
     }
 }
@@ -224,6 +231,7 @@ pub fn apply_theme(ui: &AppWindow, app: &mut App) {
     ui.set_double_prompts(app.prefs.double_prompts);
     ui.set_keypad_pinned(app.prefs.keypad_pinned);
     ui.set_stat_choices(stat_choices(&app.prefs.panel_stats));
+    ui.set_voice_muted(app.prefs.voice_muted);
 }
 
 fn ui_stat_kind(k: PanelStat) -> StatKind {
@@ -265,7 +273,7 @@ pub fn set_stat(ui: &AppWindow, app: &mut App, kind: StatKind, on: bool) {
     }
 }
 
-fn save_prefs(app: &App) {
+pub fn save_prefs(app: &App) {
     if let Err(e) = app.prefs.save(&app.store) {
         eprintln!("rusty-darts: could not save settings: {e:#}");
     }
@@ -383,6 +391,7 @@ pub fn show_home(ui: &AppWindow, app: &mut App) {
     ui.set_has_matches(app.store.recent_matches(1).is_ok_and(|r| !r.is_empty()));
     ui.set_recent(ModelRc::new(VecModel::from(rows)));
     ui.set_screen(Screen::Home);
+    voice::sync(ui, app);
 }
 
 /// "Leg 2 · 141 – 256 · legs 1–0" for an unfinished match; "Jiří won" when
@@ -727,14 +736,14 @@ pub fn enter_game(ui: &AppWindow, app: &mut App) {
     } else {
         ui.set_screen(Screen::Game);
     }
+    voice::sync(ui, app);
 }
 
 pub fn set_strip(ui: &AppWindow, kind: StripKind, value: i32) {
     ui.set_strip(StripData {
         kind,
         value,
-        digits: SharedString::new(),
-        last: SharedString::new(),
+        ..Default::default()
     });
 }
 
@@ -838,6 +847,7 @@ pub fn refresh_game(ui: &AppWindow, app: &mut App, anim: Anim) {
     if app.stats_open {
         ui.set_stat_rows(stat_rows(app));
     }
+    voice::sync(ui, app);
 }
 
 fn stat_rows(app: &App) -> ModelRc<StatRow> {
@@ -902,8 +912,21 @@ pub fn numpad_key(text: &str) -> Option<SharedString> {
 /// The on-screen keypad sends its keys here too.
 pub fn game_key(ui: &AppWindow, shared: &Shared, text: &str) -> bool {
     use slint::platform::Key;
+    let plain = {
+        let a = shared.borrow();
+        !a.menu.open && !ui.get_shortcuts_open() && a.voice.ctl.pending.is_none()
+    };
+    if plain && (text == "m" || text == "M") {
+        voice::mic_control(ui, shared);
+        return true;
+    }
     let mut app = shared.borrow_mut();
     let app = &mut *app;
+    // "Sixty?" is open: 1/2 (or Y/N, Enter/Esc) answer it; any other key
+    // closes it and works as usual.
+    if voice::confirm_key(ui, shared, app, text) {
+        return true;
+    }
     // The menu reads arrow keys as arrows, before the number pad mapping.
     if app.menu.open {
         let is_digit = text.len() == 1 && text.chars().all(|c| c.is_ascii_digit());
@@ -925,9 +948,7 @@ pub fn game_key(ui: &AppWindow, shared: &Shared, text: &str) -> bool {
     }
     if app.flow.is_some() {
         if esc {
-            app.flow = None;
-            ui.set_question(QuestionData::default());
-            set_strip(ui, StripKind::Idle, 0);
+            cancel_question(ui, app);
             return true;
         }
         if let Some(d) = text.chars().next().and_then(|c| c.to_digit(10)) {
@@ -963,7 +984,14 @@ pub fn game_key(ui: &AppWindow, shared: &Shared, text: &str) -> bool {
     }
     if text == "\n" || text == "\r" {
         if let Some(total) = app.typed.take() {
-            enter(ui, shared_clone(shared), app, Entry::Total(total));
+            enter(
+                ui,
+                shared_clone(shared),
+                app,
+                Entry::Total(total),
+                InputSource::Keyboard,
+                "",
+            );
         }
         return true;
     }
@@ -976,7 +1004,14 @@ pub fn game_key(ui: &AppWindow, shared: &Shared, text: &str) -> bool {
         "b" | "B" => {
             if !match_over {
                 app.typed.clear();
-                enter(ui, shared_clone(shared), app, Entry::Bust);
+                enter(
+                    ui,
+                    shared_clone(shared),
+                    app,
+                    Entry::Bust,
+                    InputSource::Keyboard,
+                    "",
+                );
             }
             true
         }
@@ -995,10 +1030,6 @@ pub fn game_key(ui: &AppWindow, shared: &Shared, text: &str) -> bool {
         "f" | "F" => {
             let w = ui.window();
             w.set_fullscreen(!w.is_fullscreen());
-            true
-        }
-        "m" | "M" => {
-            set_strip(ui, StripKind::VoiceLater, 0);
             true
         }
         "?" => {
@@ -1035,9 +1066,9 @@ fn show_typed(ui: &AppWindow, app: &App) {
     let split = typed.len().saturating_sub(1);
     ui.set_strip(StripData {
         kind: StripKind::Typing,
-        value: 0,
         digits: ss(&typed[..split]),
         last: ss(&typed[split..]),
+        ..Default::default()
     });
 }
 
@@ -1192,7 +1223,25 @@ pub fn end_match_now(ui: &AppWindow, app: &mut App) {
     show_summary(ui, app);
 }
 
-fn enter(ui: &AppWindow, shared: Shared, app: &mut App, entry: Entry) {
+/// Forgets the visit being completed (Esc or "undo" during a question).
+pub fn cancel_question(ui: &AppWindow, app: &mut App) {
+    app.flow = None;
+    ui.set_question(QuestionData::default());
+    set_strip(ui, StripKind::Idle, 0);
+    voice::sync(ui, app);
+}
+
+/// Starts a visit from a total or "bust", typed or said. `heard` is the
+/// recognized text for a spoken one (shown in the strip).
+pub fn enter(
+    ui: &AppWindow,
+    shared: Shared,
+    app: &mut App,
+    entry: Entry,
+    source: InputSource,
+    heard: &str,
+) {
+    app.heard = (source == InputSource::Voice).then(|| heard.to_string());
     let Some(session) = &app.session else { return };
     let st = session.state();
     let Some(player) = st.current_player() else {
@@ -1200,13 +1249,7 @@ fn enter(ui: &AppWindow, shared: Shared, app: &mut App, entry: Entry) {
         return;
     };
     let remaining = st.remaining(player);
-    let (flow, step) = VisitFlow::begin(
-        player,
-        remaining,
-        entry,
-        InputSource::Keyboard,
-        app.prefs.double_prompts,
-    );
+    let (flow, step) = VisitFlow::begin(player, remaining, entry, source, app.prefs.double_prompts);
     app.flow = flow;
     handle_step(ui, shared, app, step);
 }
@@ -1230,6 +1273,7 @@ fn handle_step(ui: &AppWindow, shared: Shared, app: &mut App, step: Step) {
                 Refusal::NoCheckout(n) => (StripKind::NoCheckout, n),
             };
             set_strip(ui, kind, i32::from(n));
+            voice::sync(ui, app);
         }
         Step::Ask(q) => {
             let (kind, r) = match &q {
@@ -1241,6 +1285,12 @@ fn handle_step(ui: &AppWindow, shared: Shared, app: &mut App, step: Step) {
                 first: i32::from(*r.start()),
                 last: i32::from(*r.end()),
             });
+            ui.set_strip(StripData {
+                kind: StripKind::Question,
+                text: ss(app.heard.clone().unwrap_or_default()),
+                ..Default::default()
+            });
+            voice::sync(ui, app);
         }
         Step::Record(visit) => {
             app.flow = None;
@@ -1282,6 +1332,7 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
     let sets_after: u32 = st.sets_won().iter().map(|&s| u32::from(s)).sum();
     let match_won = st.winner().is_some();
     let name = st.config().players[player].name.clone();
+    let left = st.remaining(player);
     // A visit during an earlier visit's sequence: that one jumps to its
     // end (its words go, a won leg's rust lets go) and this one plays.
     ui.set_flash_player(-1);
@@ -1292,11 +1343,34 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
     if !app.prefs.keypad_pinned && app.keypad_open {
         set_keypad(ui, app, false);
     }
-    if bust {
-        set_strip(ui, StripKind::RecordedBust, 0);
-    } else {
-        set_strip(ui, StripKind::Recorded, i32::from(points.unwrap_or(0)));
-    }
+    let heard = app.heard.take();
+    let kind = match (&heard, bust) {
+        (Some(_), true) => StripKind::HeardBust,
+        (Some(_), false) => StripKind::Heard,
+        (None, true) => StripKind::RecordedBust,
+        (None, false) => StripKind::Recorded,
+    };
+    ui.set_strip(StripData {
+        kind,
+        value: i32::from(points.unwrap_or(0)),
+        text: ss(heard.unwrap_or_default()),
+        ..Default::default()
+    });
+    // The caller says what happened; which parts it says is its setting.
+    let won = match (leg_won, match_won, sets_after > sets_before) {
+        (false, _, _) => None,
+        (true, true, _) => Some(Won::Match),
+        (true, false, true) => Some(Won::Set),
+        (true, false, false) => Some(Won::Leg),
+    };
+    let say = [Say::Visit {
+        points: points.unwrap_or(0),
+        remaining: if leg_won { 0 } else { left },
+        bust,
+        won,
+        player: name.clone(),
+    }];
+    app.voice.announcer.announce(&say);
     if leg_won {
         let kind = if match_won {
             BannerKind::Match
@@ -1437,12 +1511,25 @@ pub fn undo(ui: &AppWindow, app: &mut App) {
                 ui.set_screen(Screen::Game);
             }
             refresh_game(ui, app, Anim::Undo);
+            app.voice.announcer.announce(&[Say::Undone]);
         }
         Err(e) => {
             eprintln!("rusty-darts: undo failed: {e}");
             set_strip(ui, StripKind::SaveFailed, 0);
         }
     }
+}
+
+/// Settings: the voice section lists devices and models when it opens.
+pub fn open_settings(ui: &AppWindow, app: &mut App) {
+    ui.set_screen(Screen::Settings);
+    app.voice.test = None;
+    app.voice.models = crate::voice::models::find_models(&crate::voice::models::search_roots());
+    if !matches!(app.voice.engine, crate::voice::EngineState::Disabled) {
+        voice::load_devices(ui);
+    }
+    voice::refresh_settings(ui, app);
+    voice::sync(ui, app);
 }
 
 /// Save and leave: the match stays unfinished and can be continued.
@@ -1506,6 +1593,7 @@ pub fn show_summary(ui: &AppWindow, app: &mut App) {
     ui.set_sum_players(ModelRc::new(VecModel::from(players)));
     ui.set_sum_legs(ModelRc::new(VecModel::from(legs)));
     ui.set_screen(Screen::Summary);
+    voice::sync(ui, app);
 }
 
 /// Closes a won match as completed (leaving the summary).
@@ -1681,8 +1769,9 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
     on!(ui, shared, on_open_players, |ui, app| show_players(
         &ui, app
     ));
-    on!(ui, shared, on_open_settings, |ui, _app| ui
-        .set_screen(Screen::Settings));
+    on!(ui, shared, on_open_settings, |ui, app| open_settings(
+        &ui, app
+    ));
     on!(ui, shared, on_open_statistics, |ui, _app| ui
         .set_screen(Screen::Statistics));
 
@@ -1802,6 +1891,51 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
         save_prefs(app);
         apply_theme(&ui, app);
     });
+
+    // Voice
+    on!(ui, shared, on_set_voice_muted, |ui, app, v| {
+        voice::set_muted(&ui, app, v)
+    });
+    on!(ui, shared, on_choose_device, |ui, app, id| {
+        voice::choose_device(&ui, app, &id)
+    });
+    on!(ui, shared, on_devices_listed, |ui, app, list| {
+        app.voice.devices = list.iter().map(|s| s.to_string()).collect();
+        voice::refresh_settings(&ui, app);
+    });
+    {
+        let weak = ui.as_weak();
+        let shared2 = shared.clone();
+        ui.on_choose_model(move |id| {
+            let ui = weak.unwrap();
+            voice::choose_model(&ui, &shared2, &id);
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let shared2 = shared.clone();
+        ui.on_mic_control(move || {
+            let ui = weak.unwrap();
+            voice::mic_control(&ui, &shared2);
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let shared2 = shared.clone();
+        ui.on_voice_retry(move || {
+            let ui = weak.unwrap();
+            voice::retry(&ui, &shared2);
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let shared2 = shared.clone();
+        ui.on_game_confirm(move |v| {
+            let ui = weak.unwrap();
+            let mut app = shared2.borrow_mut();
+            voice::confirm_choice(&ui, &shared2, &mut app, v);
+        });
+    }
 }
 
 #[cfg(test)]

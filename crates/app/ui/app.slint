@@ -11,12 +11,14 @@ import {
 import {
     PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
     BannerData, BannerKind, StatRow, RecentRow, PickPlayer, PlayerRow,
-    SummaryPlayerData, SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind
+    SummaryPlayerData, SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
+    MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome
 } from "types.slint";
 
 export { Theme, Strings, PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
     BannerData, BannerKind, StatRow, RecentRow, PickPlayer, PlayerRow, SummaryPlayerData,
-    SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind }
+    SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
+    MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome }
 
 export component AppWindow inherits Window {
     title: Strings.app-title;
@@ -99,6 +101,10 @@ export component AppWindow inherits Window {
     in property <int> menu-cursor;
     in property <bool> menu-confirm;
     in property <[StatRow]> stat-rows;
+    in property <MicData> mic;
+    in property <ConfirmData> confirm;
+    callback mic-control();
+    callback game-confirm(int);
     pure callback compute-layout(length, length, length, int) -> LayoutData;
     callback game-key(string) -> bool;
     callback toggle-pin();
@@ -139,6 +145,22 @@ export component AppWindow inherits Window {
     callback set-stat(StatKind, bool);
     callback set-theme(int);
     callback set-reduced-motion(bool);
+    // Settings › Voice
+    in property <bool> voice-muted;
+    in property <[ChoiceItem]> voice-devices;
+    in property <[ChoiceItem]> voice-models;
+    // The model running now ("" while starting or failed).
+    in property <string> voice-model;
+    in property <bool> voice-vocab-known;
+    in property <string> voice-missing;
+    in property <string> voice-fallbacks;
+    in property <TestData> voice-test;
+    callback set-voice-muted(bool);
+    callback choose-device(string);
+    callback choose-model(string);
+    callback voice-retry();
+    // From Rust's device-listing thread back into Rust on the UI thread.
+    callback devices-listed([string]);
 
     // Statistics
     in property <bool> has-matches;
@@ -188,6 +210,8 @@ export component AppWindow inherits Window {
         panels: root.panels;
         compute-layout(a, w, h, n) => { return root.compute-layout(a, w, h, n); }
         strip: root.strip;
+        mic: root.mic;
+        confirm: root.confirm;
         question: root.question;
         banner: root.banner;
         flash-player: root.flash-player;
@@ -210,6 +234,8 @@ export component AppWindow inherits Window {
         close-menu => { root.close-menu(); }
         menu-activate(i) => { root.menu-activate(i); }
         close-shortcuts => { root.close-shortcuts(); }
+        mic-control => { root.mic-control(); }
+        confirm-answer(v) => { root.game-confirm(v); }
         init => { self.focus-game(); }
     }
 
@@ -249,6 +275,19 @@ export component AppWindow inherits Window {
         reduced-motion: root.reduced-motion;
         double-prompts: root.double-prompts;
         stat-choices: root.stat-choices;
+        mic: root.mic;
+        voice-muted: root.voice-muted;
+        voice-devices: root.voice-devices;
+        voice-models: root.voice-models;
+        voice-model: root.voice-model;
+        voice-vocab-known: root.voice-vocab-known;
+        voice-missing: root.voice-missing;
+        voice-fallbacks: root.voice-fallbacks;
+        voice-test: root.voice-test;
+        set-voice-muted(v) => { root.set-voice-muted(v); }
+        choose-device(id) => { root.choose-device(id); }
+        choose-model(id) => { root.choose-model(id); }
+        voice-retry => { root.voice-retry(); }
         back => { root.go-home(); }
         set-stat(k, on) => { root.set-stat(k, on); }
         set-theme(i) => { root.set-theme(i); }

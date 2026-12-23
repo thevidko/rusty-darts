@@ -2,7 +2,7 @@
 // can be added later. Sentence case. Wording per DESIGN.md "Wording".
 // Dart notation (T20, D16, BULL) and numbers come from Rust as data.
 
-import { StatKind } from "types.slint";
+import { StatKind, MicKind, TestOutcome } from "types.slint";
 
 export global Strings {
     out property <string> app-title: "Rusty Darts";
@@ -113,6 +113,70 @@ export global Strings {
     out property <string> match-won: "Match over. Press U to undo the last visit.";
     out property <string> shortcuts-hint: "? shortcuts";
 
+    // Voice strip: what voice heard and did
+    // (quotes: the words as heard, in curly quotes)
+    public pure function heard(words: string, n: int) -> string { n + " · heard “" + words + "”" }
+    public pure function heard-bust(words: string) -> string { "Bust · heard “" + words + "”" }
+    out property <string> say-undo: "Say “undo” or press U";
+    public pure function not-now(n: int, left: int) -> string { n + " is not possible now: " + left + " left. Say it again." }
+    public pure function impossible-said(n: int) -> string { n + " can't be scored with three darts. Say it again." }
+    public pure function no-checkout-said(n: int) -> string { n + " has no checkout. Say the score again." }
+    public pure function remaining-left(name: string, n: int) -> string { name + ": " + n + " left" }
+    out property <string> asking: "Say yes or no, or press 1 or 2";
+    out property <string> asking-either: "Say the number, or press 1 or 2. Esc for neither.";
+    out property <string> declined: "Nothing recorded. Say the score again.";
+    out property <string> no-answer: "No answer, so nothing was recorded. Say the score again.";
+    out property <string> paused-note: "Voice paused. Say “resume” to go on.";
+    out property <string> resumed-note: "Listening again";
+    out property <string> say-score: "Say a score, or type it and press Enter";
+    public pure function question-strip(words: string) -> string {
+        words == "" ? "Press or say the number. Esc to type the score again."
+            : "Heard “" + words + "”. Say or press the number."
+    }
+
+    // Microphone state: a word beside the icon, and what to do (shown when
+    // nothing else is).
+    public pure function mic-word(k: MicKind) -> string {
+        k == MicKind.off ? "Voice off"
+            : k == MicKind.starting ? "Starting"
+            : k == MicKind.listening ? "Listening"
+            : k == MicKind.caller ? "Caller speaking"
+            : k == MicKind.muted ? "Muted"
+            : k == MicKind.paused ? "Paused"
+            : k == MicKind.no-mic ? "No microphone"
+            : k == MicKind.lost ? "Microphone lost"
+            : k == MicKind.no-model || k == MicKind.no-library ? "Voice off"
+            : "Voice error"
+    }
+    public pure function mic-hint(k: MicKind) -> string {
+        k == MicKind.off ? "Type a score and press Enter"
+            : k == MicKind.starting ? "Starting voice input. Type scores meanwhile."
+            : k == MicKind.listening ? "Say a score, or type it and press Enter"
+            : k == MicKind.caller ? "Say a score, or type it and press Enter"
+            : k == MicKind.muted ? "Microphone muted. Press M to turn it on."
+            : k == MicKind.paused ? "Voice paused. Say “resume” to go on."
+            : k == MicKind.no-mic ? "No microphone found. Type scores, or choose one in settings."
+            : k == MicKind.lost ? "The microphone stopped. Trying again; type scores meanwhile."
+            : k == MicKind.no-model ? "No speech model found. Type scores, or see Settings › Voice."
+            : k == MicKind.no-library ? "The speech library is missing. Type scores, or see Settings › Voice."
+            : "Voice input could not start. Type scores, or see Settings › Voice."
+    }
+    // The strip's microphone control, for screen readers.
+    public pure function mic-action(k: MicKind) -> string {
+        k == MicKind.muted ? "Turn the microphone on (M)"
+            : k == MicKind.no-mic || k == MicKind.lost || k == MicKind.no-model || k == MicKind.no-library || k == MicKind.failed ? "Try voice input again (M)"
+            : "Mute the microphone (M)"
+    }
+
+    // "Sixty?" on the active panel
+    public pure function guess(n: int) -> string { n + "?" }
+    public pure function either(a: int, b: int) -> string { a + " or " + b + "?" }
+    public pure function guess-words(w: string) -> string { "“" + w + "”?" }
+    out property <string> yes: "Yes";
+    out property <string> no: "No";
+    out property <string> neither: "Neither";
+    out property <string> unsure-title: "Did you say";
+
     // On-screen keypad
     out property <string> keypad: "Keypad";
     out property <string> keypad-pin: "Pin";
@@ -126,7 +190,7 @@ export global Strings {
     // Questions after a visit
     out property <string> which-dart: "Which dart finished it?";
     out property <string> darts-at-double: "How many darts were at a double?";
-    out property <string> question-hint: "Press a number, or Esc to type the score again";
+    out property <string> question-hint: "Press or say a number, or Esc to type the score again";
 
     // Statistics overlay (S)
     out property <string> match-stats: "Match statistics";
@@ -152,7 +216,7 @@ export global Strings {
     out property <string> key-b: "B";
     out property <string> key-b-do: "Bust";
     out property <string> key-m: "M";
-    out property <string> key-m-do: "Mute or unmute the microphone (later version)";
+    out property <string> key-m-do: "Mute or unmute the microphone";
     out property <string> key-s: "S";
     out property <string> key-s-do: "Match statistics";
     out property <string> key-f: "F";
@@ -220,9 +284,49 @@ export global Strings {
     out property <string> panel-stats: "Figures under each score";
     out property <string> panel-stats-hint: "Pick the quiet figures each player panel shows. In a narrow window they are left out first.";
     out property <string> voice: "Voice";
-    out property <string> voice-coming: "Voice input comes in a later version. Until then, type scores.";
+    out property <string> mic-muted: "Mute the microphone";
+    out property <string> mic-muted-hint: "Muted, the microphone is closed. M does the same during a match.";
+    out property <string> microphone: "Microphone";
+    public pure function system-default(name: string) -> string { name == "" ? "System default" : "System default (" + name + ")" }
+    out property <string> not-connected: "not connected";
+    out property <string> devices-loading: "Looking for microphones…";
+    out property <string> speech-model: "Speech model";
+    out property <string> speech-model-hint: "Measured on your own recordings from the oche. A faster model asks back less; a larger one records fewer wrong numbers but asks more and reacts later.";
+    public pure function model-stats(correct: string, wrong: string, asked: string, p95: string) -> string {
+        correct + "% of totals right · " + wrong + "% recorded wrongly · asks back " + asked + "% · reacts within " + p95 + " s"
+    }
+    out property <string> not-measured: "Not measured. Asks back more often to be safe.";
+    out property <string> in-use: "In use";
+    out property <string> no-models: "No speech model found. Put a Vosk model folder in the models folder (see the README), then try again.";
+    out property <string> try-again: "Try again";
+    out property <string> vocab-ok: "Every word the app listens for is known to this model.";
+    public pure function vocab-missing(words: string) -> string { "Words this model does not know: " + words + "." }
+    public pure function vocab-fallbacks(list: string) -> string { "Said instead: " + list + "." }
+    out property <string> voice-test: "Test";
+    out property <string> voice-test-hint: "Say a score or a command. Nothing is recorded here.";
+    public pure function test-heard(words: string, conf: int) -> string { "Heard “" + words + "” (confidence " + conf + "%)" }
+    public pure function test-latency(ms: int) -> string { ms < 0 ? "" : "after " + ms + " ms" }
+    public pure function test-outcome(o: TestOutcome, what: string) -> string {
+        o == TestOutcome.record ? "In a match: recorded as " + what
+            : o == TestOutcome.ask ? "In a match: asks “" + what + "?”"
+            : o == TestOutcome.unsure ? "In a match: too unsure to use"
+            : o == TestOutcome.not-possible ? "In a match: " + what + " is not possible"
+            : o == TestOutcome.not-understood ? "Not a phrase the app knows; ignored"
+            : ""
+    }
     out property <string> caller: "Caller";
-    out property <string> caller-coming: "The caller voice comes in a later version.";
+    out property <string> caller-coming: "The caller's voice is being added. These settings do nothing yet.";
+    out property <string> caller-voice: "Voice";
+    out property <string> caller-default-voice: "Default (British English)";
+    out property <string> play-sample: "Play sample";
+    out property <string> caller-volume: "Volume";
+    out property <string> caller-mute: "Mute the caller";
+    out property <string> announce: "What the caller says";
+    out property <string> announce-scores: "Scores";
+    out property <string> announce-remaining: "Remaining score";
+    out property <[string]> remaining-options: ["Always", "When a checkout exists", "Never"];
+    out property <string> announce-busts: "Busts and won legs";
+    out property <string> announce-bots: "Bot visits";
     out property <string> on: "On";
     out property <string> off: "Off";
 

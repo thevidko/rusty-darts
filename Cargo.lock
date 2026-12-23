@@ -1150,6 +1150,8 @@ dependencies = [
  "anyhow",
  "darts-core",
  "darts-storage",
+ "darts-voice",
+ "libloading 0.9.1",
  "serde",
  "serde_json",
  "slint",
