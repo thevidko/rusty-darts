@@ -10,6 +10,12 @@ darts-core.workspace = true
 darts-voice.workspace = true
 anyhow.workspace = true
 clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+hound.workspace = true
+sha2.workspace = true
+ureq.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true

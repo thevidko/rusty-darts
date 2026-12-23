@@ -137,13 +137,14 @@ struct Entry {
 fn all_entries() -> Vec<Entry> {
     let mut entries = Vec::new();
     for total in 0..=darts_core::totals::MAX_VISIT_TOTAL {
-        if darts_core::totals::is_possible_total(total) {
-            entries.push(Entry {
-                meaning: Utterance::Total(total),
-                forms: total_forms(total),
-                fallbacks: Vec::new(),
-            });
-        }
+        // Impossible totals are kept so the recognizer can hear them and the
+        // app can say why they are refused, instead of forcing the speech
+        // onto a similar-sounding valid total.
+        entries.push(Entry {
+            meaning: Utterance::Total(total),
+            forms: total_forms(total),
+            fallbacks: Vec::new(),
+        });
     }
     for dart in all_darts() {
         entries.push(Entry {
@@ -321,22 +322,12 @@ mod tests {
     }
 
     #[test]
-    fn impossible_totals_have_no_phrase() {
-        let book = PhraseBook::full();
-        for t in darts_core::totals::IMPOSSIBLE_TOTALS {
-            assert!(book.phrases_for(Utterance::Total(t)).is_empty(), "{t}");
-        }
-        assert_eq!(book.parse("one seventy nine"), None);
-        assert_eq!(book.parse("one hundred and sixty three"), None);
-    }
-
-    #[test]
-    fn every_possible_total_has_a_phrase() {
+    fn every_total_has_a_phrase() {
         let book = PhraseBook::full();
         for t in 0..=180 {
-            let has = !book.phrases_for(Utterance::Total(t)).is_empty();
-            assert_eq!(has, darts_core::totals::is_possible_total(t), "{t}");
+            assert!(!book.phrases_for(Utterance::Total(t)).is_empty(), "{t}");
         }
+        assert_eq!(book.parse("one seventy nine"), Some(Utterance::Total(179)));
     }
 
     #[test]

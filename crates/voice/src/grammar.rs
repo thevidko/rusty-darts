@@ -78,11 +78,36 @@ pub fn valid_meanings(expect: Expect) -> Vec<Utterance> {
     all.into_iter().filter(|m| is_valid(*m, expect)).collect()
 }
 
+/// Every meaning the recognizer should be able to hear in state `expect`.
+///
+/// This is wider than [`valid_meanings`]: in a scoring state every total
+/// 0–180 (or every dart) is offered, including ones that are impossible or
+/// do not fit the remaining score. Leaving them out makes the decoder force
+/// e.g. "sixty" with 40 left onto "sixteen" with full confidence; keeping
+/// them lets [`is_valid`] refuse the call and say why.
+pub fn hearable_meanings(expect: Expect) -> Vec<Utterance> {
+    let wide = match expect {
+        Expect::Total { .. } => Expect::Total { remaining: None },
+        Expect::Dart { .. } => Expect::Dart { remaining: None },
+        other => other,
+    };
+    let mut meanings = valid_meanings(wide);
+    if matches!(expect, Expect::Total { .. }) {
+        meanings.extend(
+            totals::IMPOSSIBLE_TOTALS
+                .iter()
+                .map(|&t| Utterance::Total(t)),
+        );
+        meanings.sort();
+    }
+    meanings
+}
+
 /// The phrase list for the recognizer in state `expect`. In a [`Expect::Count`]
 /// state only the plain number words are offered, not "no score" or "ton".
 pub fn grammar(book: &PhraseBook, expect: Expect) -> Vec<String> {
     let mut phrases = Vec::new();
-    for meaning in valid_meanings(expect) {
+    for meaning in hearable_meanings(expect) {
         let forms = book.phrases_for(meaning);
         match (expect, meaning) {
             (Expect::Count { .. }, Utterance::Total(0)) => {
@@ -121,7 +146,38 @@ mod tests {
         assert!(g.contains(&"undo".to_string()));
         assert!(!g.contains(&"yes".to_string()));
         assert!(!g.contains(&"treble twenty".to_string()));
-        assert!(!g.iter().any(|p| p == "one seventy nine"));
+        assert!(
+            g.iter().any(|p| p == "one seventy nine"),
+            "heard, then refused"
+        );
+    }
+
+    #[test]
+    fn grammar_keeps_totals_that_do_not_fit() {
+        let book = PhraseBook::full();
+        let g = grammar(
+            &book,
+            Expect::Total {
+                remaining: Some(40),
+            },
+        );
+        assert!(
+            g.contains(&"sixty".to_string()),
+            "so it is not forced onto sixteen"
+        );
+        assert!(!is_valid(
+            Utterance::Total(60),
+            Expect::Total {
+                remaining: Some(40)
+            }
+        ));
+        let g = grammar(
+            &book,
+            Expect::Dart {
+                remaining: Some(32),
+            },
+        );
+        assert!(g.contains(&"treble twenty".to_string()));
     }
 
     #[test]

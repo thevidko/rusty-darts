@@ -21,7 +21,7 @@ cpal = "0.18.2"
 libloading = "0.9.1"
 sha2 = "0.11.3"
 ureq = "3.6.0"
-zip = "9.10.1"
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
