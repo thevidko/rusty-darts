@@ -16,6 +16,7 @@ next to the executable:
 | Vosk library 0.3.45 (`libvosk.so` on Linux; `libvosk.dll` and three MinGW runtime DLLs on Windows) | Apache-2.0; MinGW runtime GPL-3.0 with the GCC Runtime Library Exception, and MIT | Vosk library |
 | `vosk-model-small-en-us-0.15` | Apache-2.0 | vosk-model-small-en-us-0.15 |
 | Caller packs `en-gb-cori` and `en-gb-northern-male` | CC BY 4.0 and CC BY-SA 4.0 | Caller voices |
+| Microsoft Visual C++ runtime (`msvcp140*.dll`, `vcruntime140*.dll`, `concrt140.dll`, …; Windows only) | Microsoft Visual Studio license terms, "Distributable Code" | Visual C++ runtime |
 
 The app binary links the Sofia Sans fonts (OFL-1.1), Slint (royalty-free
 licence), Skia (BSD-3-Clause) and the Rust crates in `Cargo.lock` (mostly
@@ -244,3 +245,13 @@ commercial, and asks that binary redistributions keep its copyright notice
 (the setup stub carries it). Inno Setup itself is a build tool and is not
 installed on the user's machine. The installer artwork and the app icon in
 `packaging/windows/` are the project's own (see `LICENSE.md`).
+
+### Visual C++ runtime (Windows)
+
+| | |
+|---|---|
+| Component | The `Microsoft.VC14x.CRT` DLLs from the Visual Studio redistributable folder (`VC\Redist\MSVC\<version>\x64`) of the build machine |
+| Why | Skia (drawing) and the Rust MSVC build link against them; without them the app does not start on a PC that never installed the Visual C++ Redistributable |
+| How | Copied next to `rusty-darts.exe` by the Windows release job (app-local deployment) |
+| Licence | Microsoft Visual Studio license terms; these files are listed as redistributable ("Distributable Code") and may be shipped with an application |
+| Source | https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files |

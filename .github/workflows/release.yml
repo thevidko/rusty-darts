@@ -133,6 +133,47 @@ jobs:
       - name: Assemble the release folder
         run: cargo xtask dist --voices target/voices
 
+      # The Microsoft Visual C++ runtime (msvcp140.dll, vcruntime140.dll,
+      # vcruntime140_1.dll, ...) that Skia and the Rust MSVC build need.
+      # Without it the app does not start on a PC that never installed the
+      # VC++ Redistributable. Deployed app-locally next to the exe, as
+      # Microsoft allows for these files ("Distributable Code" of Visual
+      # Studio); no admin rights or extra installer needed.
+      - name: Add the Visual C++ runtime next to the exe
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.linux.outputs.version }}
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $crt = Get-ChildItem -Path (Join-Path $vs 'VC\Redist\MSVC') -Directory |
+            Sort-Object Name -Descending |
+            ForEach-Object { Get-ChildItem -Path (Join-Path $_.FullName 'x64') -Directory -Filter 'Microsoft.VC*.CRT' -ErrorAction SilentlyContinue } |
+            Select-Object -First 1
+          if (-not $crt) { Write-Error "Visual C++ runtime folder not found under $vs"; exit 1 }
+          Write-Host "Using $($crt.FullName)"
+          $folder = Join-Path (Resolve-Path dist) "rusty-darts-$env:VERSION-windows-x86_64"
+          Copy-Item (Join-Path $crt.FullName '*.dll') $folder
+          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            if (-not (Test-Path (Join-Path $folder $dll))) { Write-Error "$dll is missing"; exit 1 }
+          }
+          # Every DLL the exe imports must be a Windows system DLL or sit in
+          # the folder, so a clean PC can start it.
+          $vcvars = Join-Path $vs 'VC\Tools\MSVC'
+          $dumpbin = Get-ChildItem -Path $vcvars -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          $imports = & $dumpbin.FullName /dependents (Join-Path $folder 'rusty-darts.exe') |
+            Where-Object { $_ -match '^\s+\S+\.dll$' } | ForEach-Object { $_.Trim() }
+          $missing = @()
+          foreach ($dll in $imports) {
+            $local = Test-Path (Join-Path $folder $dll)
+            $system = Test-Path (Join-Path $env:SystemRoot "System32\$dll")
+            $apiset = $dll -like 'api-ms-win-*' -or $dll -like 'ext-ms-*'
+            $vcrt = $dll -match '^(msvcp|vcruntime|concrt|vccorlib)'
+            if (-not $local -and ($vcrt -or (-not $system -and -not $apiset))) { $missing += $dll }
+          }
+          Write-Host "Imports: $($imports -join ', ')"
+          if ($missing) { Write-Error "Not in the release folder: $($missing -join ', ')"; exit 1 }
+
       - name: Build the installer
         shell: pwsh
         env:
