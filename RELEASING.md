@@ -65,14 +65,18 @@ git switch develop
 scripts/release.sh 0.2.0
 ```
 
-The script does everything in the steps below, in order, and stops at the
-first problem:
+It asks nothing except the minisign key password when it signs. Options:
+`--edit` opens the generated notes in `$EDITOR` first, `--notes FILE` uses
+your own, `--draft` stops before publishing, `--confirm` asks before the
+big steps. The script does everything in the steps below, in order, and
+stops at the first problem:
 
 1. checks: on develop, a clean tree, in sync with GitHub, `gh` logged in,
    `minisign` installed, the version newer than the last tag;
-2. drafts the release notes from the commits since the last tag and opens
-   them in `$EDITOR`; the result is prepended to `CHANGELOG.md` and becomes
-   the text users see under "What's new";
+2. writes the release notes from the commit subjects since the last tag
+   (player-facing areas such as `App:`, `Voice:`, `Bot:`, without the
+   prefix); they are prepended to `CHANGELOG.md` and become the text users
+   see under "What's new";
 3. bumps the version in `Cargo.toml` and `Cargo.lock`;
 4. runs the gate (fmt, clippy, tests);
 5. commits "Release v0.2.0", pushes develop and waits for CI on Linux and
@@ -81,7 +85,7 @@ first problem:
 7. waits for the Release workflow to build the draft;
 8. runs `cargo xtask sign-release v0.2.0` (minisign asks for your key
    password);
-9. puts the notes on the draft, shows it and publishes it after you confirm.
+9. puts the notes on the draft and publishes it.
 
 If anything fails after the tag is pushed (a build, signing, a lost
 connection), fix it and run `scripts/release.sh 0.2.0 --resume`: it picks up

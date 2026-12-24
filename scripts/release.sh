@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Releases a complete version of Rusty Darts, start to finish.
 #
-#   scripts/release.sh 0.2.0          # full release from develop
-#   scripts/release.sh 0.2.0 --resume # carry on after a failure or Ctrl+C
+#   scripts/release.sh 0.2.0           # full release from develop, no questions
+#   scripts/release.sh 0.2.0 --resume  # carry on after a failure or Ctrl+C
+#   scripts/release.sh 0.2.0 --edit    # edit the generated notes first
+#   scripts/release.sh 0.2.0 --notes F # use the notes in file F
+#   scripts/release.sh 0.2.0 --draft   # stop before publishing
 #
 # Branches: work happens on `develop`. `master` only ever points at released
 # versions; this script is the only thing that moves it (fast-forward to the
@@ -11,8 +14,9 @@
 # Steps:
 #   1. Checks: on develop, clean tree, in sync with origin, tools present,
 #      the version is newer than the last one.
-#   2. Release notes: drafted from the commits since the last tag, edited in
-#      $EDITOR, prepended to CHANGELOG.md. The app's update notice shows them.
+#   2. Release notes: written from the commit subjects since the last tag
+#      (player-facing areas only, without the "App:" style prefixes), and
+#      prepended to CHANGELOG.md. The app's update notice shows them.
 #   3. Bumps the version in Cargo.toml (and Cargo.lock).
 #   4. Runs the gate: fmt, clippy, tests.
 #   5. Commits "Release vX", pushes develop and waits for CI to pass.
@@ -20,7 +24,9 @@
 #   7. Waits for the Release workflow to build the draft (Linux + Windows).
 #   8. Signs both files with your minisign key (asks for its password) and
 #      uploads the signatures: `cargo xtask sign-release`.
-#   9. Puts the notes on the draft, shows it, and publishes after you confirm.
+#   9. Puts the notes on the draft and publishes it.
+#
+# The only thing you type is the minisign key password in step 8.
 #
 # --resume skips the steps already done: if the tag exists on GitHub it goes
 # straight to step 7. Nothing here ever touches your secret key except
@@ -30,22 +36,32 @@ set -euo pipefail
 die() { printf '\n\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 step() { printf '\n\033[1;33m==> %s\033[0m\n' "$*"; }
 ask() {
+    $confirm || return 0
     local reply
     read -r -p "$1 [y/N] " reply
     [[ "$reply" == [yY]* ]]
 }
 
-usage() { sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 version=""
 resume=false
-for arg in "$@"; do
-    case "$arg" in
+edit=false
+confirm=false
+publish=true
+notes_in=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
         --resume) resume=true ;;
+        --edit) edit=true ;;
+        --confirm) confirm=true ;;
+        --draft) publish=false ;;
+        --notes) shift; notes_in="${1:-}"; [[ -f "$notes_in" ]] || die "no notes file \"$notes_in\"" ;;
         -h|--help) usage ;;
         -*) usage 1 ;;
-        *) [[ -z "$version" ]] || usage 1; version="${arg#v}" ;;
+        *) [[ -z "$version" ]] || usage 1; version="${1#v}" ;;
     esac
+    shift
 done
 [[ -n "$version" ]] || usage 1
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
@@ -100,23 +116,26 @@ else
     if ! $already_bumped; then
         # ----------------------------------------------------- 2. notes
         step "Release notes"
-        {
-            echo "<!-- Notes for $tag. Users see these in the app's update notice."
-            echo "     Keep what matters to players; lines in comments are dropped. -->"
-            echo
+        if [[ -n "$notes_in" ]]; then
+            cp "$notes_in" "$notes_file"
+        else
             range="${last_tag:+$last_tag..}HEAD"
-            git log --no-merges --format='- %s' "$range" \
-                | grep -v -E '^- (Release v|Merge )' || true
-        } > "$notes_file"
-        if [[ -t 0 ]]; then
-            "${EDITOR:-${VISUAL:-nano}}" "$notes_file"
+            # Player-facing areas only; the area prefix ("App: ") is dropped.
+            git log --no-merges --reverse --format='%s' "$range" \
+                | grep -E '^(App|Core|Voice|Caller|Bot|Bots|Statistics|Stats|Storage|Update|Installer|Download): ' \
+                | sed -E 's/^[A-Za-z]+: //; s/^(.)/\U\1/; s/^/- /' \
+                | awk '!seen[$0]++' > "$notes_file" || true
+            [[ -s "$notes_file" ]] || echo "- Maintenance and small fixes." > "$notes_file"
         fi
-        # Drop HTML comments and leading blank lines.
+        if $edit; then
+            # $EDITOR may carry arguments (Omarchy: "omarchy-launch-editor --inline").
+            read -r -a editor <<< "${VISUAL:-${EDITOR:-nano}}"
+            "${editor[@]}" "$notes_file"
+        fi
         sed -i -e '/<!--/,/-->/d' "$notes_file"
         sed -i -e '/./,$!d' "$notes_file"
         [[ -s "$notes_file" ]] || die "the release notes are empty"
         echo "---"; cat "$notes_file"; echo "---"
-        ask "Use these notes?" || exit 1
 
         {
             echo "# Changelog"
@@ -206,11 +225,11 @@ if [[ ! -s "$notes" ]]; then
         <(git show "$tag:CHANGELOG.md") | sed '/./,$!d' > "$notes"
 fi
 [[ -s "$notes" ]] && gh release edit "$tag" --notes-file "$notes" >/dev/null
-gh release view "$tag"
+gh release view "$tag" | head -20
 echo
 prerelease=()
 [[ "$version" == *-* ]] && prerelease=(--prerelease)
-if ask "Publish $tag now? Installed apps will offer it within 24 hours."; then
+if $publish && ask "Publish $tag now? Installed apps will offer it within 24 hours."; then
     gh release edit "$tag" --draft=false "${prerelease[@]}" >/dev/null
     echo
     echo "Released: $(gh release view "$tag" --json url --jq .url)"
