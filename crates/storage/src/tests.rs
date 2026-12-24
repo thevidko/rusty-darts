@@ -1076,3 +1076,134 @@ mod profiles {
         assert_eq!(counts(&c), before);
     }
 }
+
+// ---- Backup before migration ----
+
+/// A database left at schema version 1 by an "older app", with a player.
+fn old_database(path: &Path) {
+    let store = Store::open_with(path, &MIGRATIONS[..1], std::time::UNIX_EPOCH).unwrap();
+    store.add_player(&human(1, "Jiří")).unwrap();
+}
+
+/// The real migrations plus one more step, as a newer app would have.
+fn newer_migrations() -> Vec<&'static str> {
+    let mut m = MIGRATIONS.to_vec();
+    m.push("CREATE TABLE upgrade_probe (x INTEGER) STRICT;");
+    m
+}
+
+fn at(secs: u64) -> std::time::SystemTime {
+    std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)
+}
+
+#[test]
+fn utc_stamps_are_calendar_dates() {
+    assert_eq!(utc_stamp(at(0)), "19700101T000000Z");
+    // 2000-02-29 12:34:56 UTC (a leap day).
+    assert_eq!(utc_stamp(at(951_827_696)), "20000229T123456Z");
+    // 2027-01-05 18:30:00 UTC.
+    assert_eq!(utc_stamp(at(1_799_173_800)), "20270105T183000Z");
+}
+
+#[test]
+fn an_older_schema_is_backed_up_before_migrating() {
+    let tmp = TempDb::new("backup");
+    let path = tmp.path();
+    old_database(&path);
+    let migrations = newer_migrations();
+    let store = Store::open_with(&path, &migrations, at(1_799_173_800)).unwrap();
+    assert_eq!(store.schema_version().unwrap(), migrations.len() as u32);
+
+    let backups = backups(&path);
+    assert_eq!(backups.len(), 1);
+    assert_eq!(
+        backups[0].file_name().unwrap().to_str().unwrap(),
+        "darts.db.bak-v1-20270105T183000Z"
+    );
+    // The copy is a complete database at the old version, data included
+    // (the player was still in the WAL when it was taken).
+    let copy = rusqlite::Connection::open(&backups[0]).unwrap();
+    let version: u32 = copy
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 1);
+    let name: String = copy
+        .query_row("SELECT name FROM players", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(name, "Jiří");
+    let probe: i64 = copy
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'upgrade_probe'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(probe, 0, "the backup predates the migration");
+}
+
+#[test]
+fn no_backup_for_a_new_or_current_database() {
+    let tmp = TempDb::new("nobackup");
+    let path = tmp.path();
+    drop(Store::open(&path).unwrap()); // new: version 0 → current
+    drop(Store::open(&path).unwrap()); // already current
+    assert!(backups(&path).is_empty());
+}
+
+#[test]
+fn only_the_newest_backups_are_kept() {
+    let tmp = TempDb::new("prune");
+    let path = tmp.path();
+    old_database(&path);
+    let dir = path.parent().unwrap();
+    // Older backups from earlier upgrades, out of name order on purpose.
+    for stamp in [
+        "v1-20250101T000000Z",
+        "v1-20240101T000000Z",
+        "v2-20250601T000000Z",
+        "v1-20230101T000000Z",
+        "v1-20250301T000000Z",
+    ] {
+        std::fs::write(dir.join(format!("darts.db.bak-{stamp}")), b"old").unwrap();
+    }
+    std::fs::write(dir.join("unrelated.db.bak-v1-20990101T000000Z"), b"x").unwrap();
+    drop(Store::open_with(&path, &newer_migrations(), at(1_799_173_800)).unwrap());
+
+    let names: Vec<String> = backups(&path)
+        .iter()
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "darts.db.bak-v1-20240101T000000Z",
+            "darts.db.bak-v1-20250101T000000Z",
+            "darts.db.bak-v1-20250301T000000Z",
+            "darts.db.bak-v2-20250601T000000Z",
+            "darts.db.bak-v1-20270105T183000Z",
+        ]
+    );
+    assert_eq!(names.len(), KEEP_BACKUPS);
+    assert!(dir.join("unrelated.db.bak-v1-20990101T000000Z").exists());
+}
+
+#[test]
+fn a_failed_backup_is_an_error() {
+    let tmp = TempDb::new("backupfail");
+    let path = tmp.path();
+    old_database(&path);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    // The backup would go into a folder that does not exist.
+    let elsewhere = tmp.dir.join("missing").join("darts.db");
+    let err = backup_before_migration(&conn, &elsewhere, 1, at(0)).unwrap_err();
+    let err = err.downcast_ref::<StoreError>().cloned();
+    assert!(
+        matches!(err, Some(StoreError::BackupFailed { .. })),
+        "{err:?}"
+    );
+    // `open_with` returns before `init_with`, so the schema is untouched.
+    let version: u32 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 1);
+}

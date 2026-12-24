@@ -15,6 +15,13 @@
 //! applies the missing ones in one transaction and refuses a database
 //! written by a newer version of the app ([`StoreError::SchemaTooNew`]).
 //!
+//! Before migrating an existing file, [`Store::open`] writes a consistent
+//! copy beside it (`VACUUM INTO`, which also covers what is still in the
+//! WAL): `darts.db.bak-v<old version>-<UTC time>`, e.g.
+//! `darts.db.bak-v1-20270105T183000Z`. The newest [`KEEP_BACKUPS`] are
+//! kept. If the copy cannot be written, nothing is migrated and opening
+//! fails ([`StoreError::BackupFailed`]).
+//!
 //! # What storage checks
 //!
 //! Storage checks only what it can cheaply: a match exists for non-start
@@ -106,6 +113,9 @@ pub const MIGRATIONS: &[&str] = &[
 /// Schema version this code writes.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 
+/// How many pre-migration backups [`Store::open`] keeps.
+pub const KEEP_BACKUPS: usize = 5;
+
 /// Errors the app may want to tell apart.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StoreError {
@@ -132,6 +142,11 @@ pub enum StoreError {
     WrongSequence { expected: u64, got: u64 },
     #[error("event {0} already exists")]
     DuplicateEvent(darts_core::event::EventId),
+    #[error(
+        "could not back up the database to {path} before upgrading it ({message}); \
+         nothing was changed"
+    )]
+    BackupFailed { path: String, message: String },
     #[error("setting key must not be empty")]
     EmptySettingKey,
 }
@@ -286,7 +301,18 @@ pub struct Store {
 impl Store {
     /// Opens (creating and migrating if needed) the database at `path`,
     /// creating its directory.
+    ///
+    /// An existing database with an older schema is backed up first (see
+    /// the module docs).
     pub fn open(path: &Path) -> anyhow::Result<Self> {
+        Self::open_with(path, MIGRATIONS, std::time::SystemTime::now())
+    }
+
+    fn open_with(
+        path: &Path,
+        migrations: &[&str],
+        now: std::time::SystemTime,
+    ) -> anyhow::Result<Self> {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir)?;
         }
@@ -299,7 +325,11 @@ impl Store {
                 path.display()
             );
         }
-        Self::init(conn)
+        let found: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if found > 0 && (found as usize) < migrations.len() {
+            backup_before_migration(&conn, path, found, now)?;
+        }
+        Self::init_with(conn, migrations)
     }
 
     /// A private in-memory database, for tests.
@@ -308,27 +338,28 @@ impl Store {
     }
 
     fn init(conn: Connection) -> anyhow::Result<Self> {
+        Self::init_with(conn, MIGRATIONS)
+    }
+
+    fn init_with(conn: Connection, migrations: &[&str]) -> anyhow::Result<Self> {
         conn.pragma_update(None, "synchronous", "FULL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         let mut store = Self { conn };
-        store.migrate()?;
+        store.migrate(migrations)?;
         Ok(store)
     }
 
-    fn migrate(&mut self) -> anyhow::Result<()> {
+    fn migrate(&mut self, migrations: &[&str]) -> anyhow::Result<()> {
+        let supported = migrations.len() as u32;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let found: u32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if found > SCHEMA_VERSION {
-            return Err(StoreError::SchemaTooNew {
-                found,
-                supported: SCHEMA_VERSION,
-            }
-            .into());
+        if found > supported {
+            return Err(StoreError::SchemaTooNew { found, supported }.into());
         }
-        for (i, step) in MIGRATIONS.iter().enumerate().skip(found as usize) {
+        for (i, step) in migrations.iter().enumerate().skip(found as usize) {
             tx.execute_batch(step)?;
             tx.pragma_update(None, "user_version", i as u32 + 1)?;
         }
@@ -816,6 +847,102 @@ impl Store {
         )?;
         Ok(())
     }
+}
+
+/// Writes `<db>.bak-v<version>-<time>` with `VACUUM INTO` (a consistent
+/// snapshot that includes the WAL) and keeps the newest [`KEEP_BACKUPS`].
+fn backup_before_migration(
+    conn: &Connection,
+    db: &Path,
+    version: u32,
+    now: std::time::SystemTime,
+) -> anyhow::Result<PathBuf> {
+    let prefix = backup_prefix(db);
+    let mut target = db.with_file_name(format!("{prefix}{version}-{}", utc_stamp(now)));
+    // Two upgrades within a second (tests, or a crash loop): never overwrite.
+    let mut n = 1;
+    while target.exists() {
+        target = db.with_file_name(format!("{prefix}{version}-{}-{n}", utc_stamp(now)));
+        n += 1;
+    }
+    let failed = |message: String| StoreError::BackupFailed {
+        path: target.display().to_string(),
+        message,
+    };
+    let target_str = target
+        .to_str()
+        .ok_or_else(|| failed("the path is not valid UTF-8".into()))?;
+    if let Err(e) = conn.execute("VACUUM INTO ?1", [target_str]) {
+        let _ = std::fs::remove_file(&target);
+        return Err(failed(e.to_string()).into());
+    }
+    prune_backups(db, KEEP_BACKUPS);
+    Ok(target)
+}
+
+/// `darts.db.bak-v`: backups are this prefix, the old version, `-`, a time.
+fn backup_prefix(db: &Path) -> String {
+    format!(
+        "{}.bak-v",
+        db.file_name().unwrap_or_default().to_string_lossy()
+    )
+}
+
+/// The pre-migration backups of `db`, oldest first.
+pub fn backups(db: &Path) -> Vec<PathBuf> {
+    let prefix = backup_prefix(db);
+    let dir = db
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(String, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rest = name.strip_prefix(&prefix)?;
+            // "<version>-<stamp>[-n]": sort by the stamp, then n.
+            let (_, stamp) = rest.split_once('-')?;
+            Some((stamp.to_owned(), e.path()))
+        })
+        .collect();
+    found.sort();
+    found.into_iter().map(|(_, p)| p).collect()
+}
+
+fn prune_backups(db: &Path, keep: usize) {
+    let all = backups(db);
+    let excess = all.len().saturating_sub(keep);
+    for old in &all[..excess] {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
+/// `20270105T183000Z` (UTC, sorts chronologically).
+fn utc_stamp(t: std::time::SystemTime) -> String {
+    let secs = t
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}{month:02}{day:02}T{:02}{:02}{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }
 
 #[cfg(test)]
