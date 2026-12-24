@@ -552,15 +552,6 @@ pub fn load_devices(ui: &AppWindow) {
     }
 }
 
-fn pct(v: f32) -> String {
-    let p = v * 100.0;
-    if p == p.round() {
-        format!("{p:.0}")
-    } else {
-        format!("{p:.1}")
-    }
-}
-
 /// Fills Settings › Voice from the app state.
 pub fn refresh_settings(ui: &AppWindow, app: &App) {
     // Microphones: the system default first, then the offered devices.
@@ -598,33 +589,9 @@ pub fn refresh_settings(ui: &AppWindow, app: &App) {
         EngineState::Ready { model } => Some(model.clone()),
         _ => None,
     };
-    let picked = models::pick_model(&app.voice.models, app.prefs.voice_model.as_deref())
-        .map(|m| m.id.clone());
-    let rows: Vec<ChoiceItem> = app
-        .voice
-        .models
-        .iter()
-        .map(|m| {
-            let measured = models::measured(&m.id);
-            ChoiceItem {
-                id: ss(&m.id),
-                title: ss(&m.id),
-                selected: picked.as_deref() == Some(m.id.as_str()),
-                measured: measured.is_some(),
-                correct: ss(measured.map(|x| pct(x.correct)).unwrap_or_default()),
-                wrong: ss(measured.map(|x| pct(x.wrong)).unwrap_or_default()),
-                asked: ss(measured.map(|x| pct(x.asked)).unwrap_or_default()),
-                p95: ss(measured
-                    .map(|x| format!("{:.1}", x.p95_s))
-                    .unwrap_or_default()),
-                detail: SharedString::new(),
-                missing: false,
-                active: active.as_deref() == Some(m.id.as_str()),
-                ..Default::default()
-            }
-        })
-        .collect();
-    ui.set_voice_models(ModelRc::new(VecModel::from(rows)));
+    // The model table (measured figures and downloads) is shared with
+    // first-run setup.
+    crate::wizard::push_models(ui, app);
     ui.set_voice_muted(app.prefs.voice_muted);
     ui.set_voice_model(ss(active.unwrap_or_default()));
     let (missing, fallbacks) = match &app.voice.report {

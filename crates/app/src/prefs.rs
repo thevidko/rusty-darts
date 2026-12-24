@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub const KEY_THEME: &str = "appearance.theme";
 pub const KEY_REDUCED_MOTION: &str = "appearance.reduced_motion";
 pub const KEY_GAME_STYLE: &str = "appearance.game_style";
+pub const KEY_WINDOW_MODE: &str = "appearance.window_mode";
 pub const KEY_DOUBLE_PROMPTS: &str = "game.double_prompts";
 pub const KEY_LAST_SETUP: &str = "game.last_setup";
 pub const KEY_PANEL_STATS: &str = "game.panel_stats";
@@ -130,6 +131,35 @@ impl ThemeMode {
     }
 }
 
+/// How the app's window opens (Settings › Appearance). In a match, F
+/// toggles full screen for the moment without changing this.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowMode {
+    #[default]
+    Window,
+    Maximized,
+    Fullscreen,
+}
+
+impl WindowMode {
+    pub fn index(self) -> i32 {
+        match self {
+            WindowMode::Window => 0,
+            WindowMode::Maximized => 1,
+            WindowMode::Fullscreen => 2,
+        }
+    }
+
+    pub fn from_index(i: i32) -> Self {
+        match i {
+            1 => WindowMode::Maximized,
+            2 => WindowMode::Fullscreen,
+            _ => WindowMode::Window,
+        }
+    }
+}
+
 /// How the game screen draws the players (Settings › Appearance). Each
 /// style is a set of tokens and a few components in `ui/styles.slint` and
 /// `ui/game.slint`; the game itself behaves the same in every one.
@@ -179,6 +209,7 @@ pub struct Prefs {
     pub theme: ThemeMode,
     pub reduced_motion: bool,
     pub game_style: GameStyle,
+    pub window_mode: WindowMode,
     pub double_prompts: bool,
     pub last_setup: Option<Setup>,
     /// Figures shown on player panels, in display order.
@@ -207,6 +238,7 @@ impl Default for Prefs {
             theme: ThemeMode::System,
             reduced_motion: false,
             game_style: GameStyle::Cards,
+            window_mode: WindowMode::Window,
             double_prompts: false,
             last_setup: None,
             panel_stats: PanelStat::defaults(),
@@ -248,6 +280,11 @@ impl Prefs {
                 .ok()
                 .flatten()
                 .unwrap_or(d.game_style),
+            window_mode: store
+                .setting(KEY_WINDOW_MODE)
+                .ok()
+                .flatten()
+                .unwrap_or(d.window_mode),
             double_prompts: store
                 .setting(KEY_DOUBLE_PROMPTS)
                 .ok()
@@ -318,6 +355,7 @@ impl Prefs {
         store.set_setting(KEY_THEME, &self.theme)?;
         store.set_setting(KEY_REDUCED_MOTION, &self.reduced_motion)?;
         store.set_setting(KEY_GAME_STYLE, &self.game_style)?;
+        store.set_setting(KEY_WINDOW_MODE, &self.window_mode)?;
         store.set_setting(KEY_DOUBLE_PROMPTS, &self.double_prompts)?;
         store.set_setting(KEY_PANEL_STATS, &self.panel_stats)?;
         store.set_setting(KEY_KEYPAD_PINNED, &self.keypad_pinned)?;
@@ -348,6 +386,7 @@ mod tests {
             theme: ThemeMode::Light,
             reduced_motion: true,
             game_style: GameStyle::Scoreboard,
+            window_mode: WindowMode::Fullscreen,
             double_prompts: false,
             last_setup: Some(Setup {
                 players: vec![PlayerId(7)],
@@ -371,6 +410,19 @@ mod tests {
         };
         p.save(&store).unwrap();
         assert_eq!(Prefs::load(&store), p);
+    }
+
+    #[test]
+    fn window_mode_index_round_trips() {
+        for m in [
+            WindowMode::Window,
+            WindowMode::Maximized,
+            WindowMode::Fullscreen,
+        ] {
+            assert_eq!(WindowMode::from_index(m.index()), m);
+        }
+        assert_eq!(WindowMode::from_index(9), WindowMode::Window);
+        assert_eq!(Prefs::default().window_mode, WindowMode::Window);
     }
 
     #[test]

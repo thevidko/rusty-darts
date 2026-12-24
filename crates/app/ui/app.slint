@@ -80,6 +80,9 @@ export component AppWindow inherits Window {
     callback open-players();
     callback open-statistics();
     callback open-settings();
+    callback quit-app();
+    in property <int> window-mode;
+    callback set-window-mode(int);
 
     // New match
     in property <[PickPlayer]> nm-players;
@@ -176,7 +179,6 @@ export component AppWindow inherits Window {
     // Settings › Voice
     in property <bool> voice-muted;
     in property <[ChoiceItem]> voice-devices;
-    in property <[ChoiceItem]> voice-models;
     // The model running now ("" while starting or failed).
     in property <string> voice-model;
     in property <bool> voice-vocab-known;
@@ -185,7 +187,6 @@ export component AppWindow inherits Window {
     in property <TestData> voice-test;
     callback set-voice-muted(bool);
     callback choose-device(string);
-    callback choose-model(string);
     callback voice-retry();
     // From Rust's device-listing thread back into Rust on the UI thread.
     callback devices-listed([string]);
@@ -269,6 +270,7 @@ export component AppWindow inherits Window {
         open-players => { root.open-players(); }
         open-statistics => { root.open-statistics(); }
         open-settings => { root.open-settings(); }
+        quit => { root.quit-app(); }
         update: root.update;
         update-now => { root.update-now(); }
         update-notes => { root.notes-open = true; }
@@ -382,13 +384,15 @@ export component AppWindow inherits Window {
 
     if root.screen == Screen.settings: SettingsScreen {
         theme-mode: root.theme-mode;
+        window-mode: root.window-mode;
+        set-window-mode(i) => { root.set-window-mode(i); }
         reduced-motion: root.reduced-motion;
         double-prompts: root.double-prompts;
         stat-choices: root.stat-choices;
         mic: root.mic;
         voice-muted: root.voice-muted;
         voice-devices: root.voice-devices;
-        voice-models: root.voice-models;
+        voice-models: root.wz-models;
         voice-model: root.voice-model;
         voice-vocab-known: root.voice-vocab-known;
         voice-missing: root.voice-missing;
@@ -396,7 +400,9 @@ export component AppWindow inherits Window {
         voice-test: root.voice-test;
         set-voice-muted(v) => { root.set-voice-muted(v); }
         choose-device(id) => { root.choose-device(id); }
-        choose-model(id) => { root.choose-model(id); }
+        choose-model(id) => { root.wz-choose-model(id); }
+        download-model(id) => { root.wz-download(id); }
+        cancel-model(id) => { root.wz-cancel(id); }
         voice-retry => { root.voice-retry(); }
         caller-packs: root.caller-packs;
         caller-volume: root.caller-volume;

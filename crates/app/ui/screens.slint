@@ -11,8 +11,9 @@ import {
 import {
     RecentRow, PickPlayer, BotPick, PlayerRow, SummaryPlayerData, SummaryLegData, StatChoice, StatKind,
     MicData, MicKind, ChoiceItem, TestData, TestOutcome, StatsData, StatsPick, BoardCell, BoardLabel, ImportFile,
-    GameStyle, HomeProfile, UpdateData, UpdateKind
+    GameStyle, HomeProfile, UpdateData, UpdateKind, WizardModel
 } from "types.slint";
+import { ModelTable } from "models.slint";
 import { UpdateNotice } from "updates.slint";
 
 // A centred content column that scrolls when the window is short.
@@ -222,6 +223,7 @@ export component HomeScreen inherits Page {
     callback open-players();
     callback open-statistics();
     callback open-settings();
+    callback quit();
     // Updates: the notice under the profile card.
     in property <UpdateData> update;
     callback update-now();
@@ -266,6 +268,7 @@ export component HomeScreen inherits Page {
                 Button { text: Strings.statistics; kind: ButtonKind.quiet; clicked => { root.open-statistics(); } }
                 Button { text: Strings.players; kind: ButtonKind.quiet; clicked => { root.open-players(); } }
                 Button { text: Strings.settings; kind: ButtonKind.quiet; clicked => { root.open-settings(); } }
+                Button { text: Strings.quit; kind: ButtonKind.quiet; clicked => { root.quit(); } }
             }
         }
     }
@@ -1396,7 +1399,7 @@ export component SettingsScreen inherits Page {
     in property <MicData> mic;
     in property <bool> voice-muted;
     in property <[ChoiceItem]> voice-devices;
-    in property <[ChoiceItem]> voice-models;
+    in property <[WizardModel]> voice-models;
     in property <string> voice-model;
     in property <bool> voice-vocab-known;
     in property <string> voice-missing;
@@ -1405,6 +1408,8 @@ export component SettingsScreen inherits Page {
     callback set-voice-muted(bool);
     callback choose-device(string);
     callback choose-model(string);
+    callback download-model(string);
+    callback cancel-model(string);
     callback voice-retry();
     // Settings › Caller
     in property <[ChoiceItem]> caller-packs;
@@ -1432,6 +1437,8 @@ export component SettingsScreen inherits Page {
     callback back();
     callback set-stat(StatKind, bool);
     callback set-theme(int);
+    in property <int> window-mode;
+    callback set-window-mode(int);
     callback set-reduced-motion(bool);
     callback set-double-prompts(bool);
     in property <int> bot-speed;
@@ -1570,13 +1577,11 @@ export component SettingsScreen inherits Page {
             spacing: Theme.s4;
             Body { text: Strings.speech-model; font-weight: Theme.semibold; }
             Muted { text: Strings.speech-model-hint; }
-            if root.voice-models.length == 0: Body { text: Strings.no-models; }
-            for m in root.voice-models: ChoiceRow {
-                title: m.title;
-                detail: m.measured ? Strings.model-stats(m.correct, m.wrong, m.asked, m.p95) : Strings.not-measured;
-                badge: m.active ? Strings.in-use : "";
-                selected: m.selected;
-                picked => { root.choose-model(m.id); }
+            ModelTable {
+                models: root.voice-models;
+                choose(id) => { root.choose-model(id); }
+                download(id) => { root.download-model(id); }
+                cancel(id) => { root.cancel-model(id); }
             }
             if root.voice-vocab-known: Muted {
                 text: root.voice-missing == "" ? Strings.vocab-ok : Strings.vocab-missing(root.voice-missing);
@@ -1673,6 +1678,22 @@ export component SettingsScreen inherits Page {
             ThemeChoice {
                 current: root.theme-mode;
                 chosen(i) => { root.set-theme(i); }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s20;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Body { text: Strings.window-mode; }
+                Muted { text: Strings.window-mode-hint; }
+            }
+            HorizontalLayout {
+                spacing: Theme.s4;
+                alignment: end;
+                Button { text: Strings.window-windowed; selected: root.window-mode == 0; clicked => { root.set-window-mode(0); } }
+                Button { text: Strings.window-maximized; selected: root.window-mode == 1; clicked => { root.set-window-mode(1); } }
+                Button { text: Strings.window-fullscreen; selected: root.window-mode == 2; clicked => { root.set-window-mode(2); } }
             }
         }
         VerticalLayout {

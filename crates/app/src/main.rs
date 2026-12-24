@@ -126,6 +126,14 @@ fn main() -> anyhow::Result<()> {
             }
             {
                 let mut a = shared.borrow_mut();
+                // Once the window exists, so the compositor sees the request.
+                let mode = a.prefs.window_mode;
+                let weak = ui.as_weak();
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                    if let Some(ui) = weak.upgrade() {
+                        app::apply_window_mode(&ui, mode);
+                    }
+                });
                 app::show_home(&ui, &mut a);
                 // First start: the setup wizard (never in scripted runs).
                 if !scripted && wizard::should_show_now(&a.store) {

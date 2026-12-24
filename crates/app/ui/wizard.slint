@@ -9,7 +9,7 @@ import {
     FocusRing, Wordmark
 } from "widgets.slint";
 import { PickRow, ThemeChoice, ChoiceRow, StyleChoice } from "screens.slint";
-import { ProgressBar } from "updates.slint";
+import { ModelTable } from "models.slint";
 import {
     StatsPick, HomeProfile, GameStyle, ChoiceItem, MicData, MicKind, TestData, TestOutcome,
     WizardModel, ModelState, WizardSummary
@@ -59,168 +59,6 @@ component StepTitle inherits VerticalLayout {
         text: root.body;
         color: Theme.text-muted;
         horizontal-alignment: center;
-    }
-}
-
-// A cell of the model table: right-aligned numbers.
-component NumCell inherits Text {
-    width: 64px;
-    font-size: Theme.size-body;
-    color: Theme.text;
-    horizontal-alignment: right;
-    vertical-alignment: center;
-}
-
-component HeadCell inherits Text {
-    width: 64px;
-    font-size: Theme.size-small;
-    color: Theme.text-muted;
-    horizontal-alignment: right;
-    vertical-alignment: bottom;
-    wrap: word-wrap;
-}
-
-// One speech model: a radio mark when it can be used, its name and what
-// it is best for, the measured figures, and its download.
-component ModelRow inherits Rectangle {
-    in property <WizardModel> model;
-    callback choose();
-    callback download();
-    callback cancel();
-    property <bool> running: model.state == ModelState.downloading || model.state == ModelState.verifying
-        || model.state == ModelState.unpacking;
-    min-height: box.preferred-height;
-    border-radius: Theme.radius;
-    background: model.selected ? Theme.plate : touch.has-hover && model.usable ? Theme.plate.with-alpha(0.5) : transparent;
-    accessible-role: radio-button;
-    accessible-checked: model.selected;
-    accessible-label: model.name;
-    accessible-description: Strings.model-hint(model.is-default, model.fewer-wrong, model.asks-more, model.slower, model.measured);
-    accessible-action-default => { if model.usable { root.choose(); } }
-    touch := TouchArea {
-        enabled: root.model.usable;
-        mouse-cursor: root.model.usable ? pointer : default;
-        clicked => { fs.focus(); root.choose(); }
-    }
-    fs := FocusScope {
-        focus-on-click: false;
-        enabled: root.model.usable;
-        key-pressed(event) => {
-            if event.text == Key.Return || event.text == " " {
-                root.choose();
-                return accept;
-            }
-            reject
-        }
-    }
-    FocusRing { shown: fs.has-focus; target-w: parent.width; target-h: parent.height; }
-    box := VerticalLayout {
-        padding: Theme.s8;
-        padding-left: Theme.s12;
-        spacing: Theme.s8;
-        HorizontalLayout {
-            spacing: Theme.s12;
-            // A radio mark: filled when chosen, so it is not colour alone.
-            Rectangle {
-                width: 18px;
-                height: 18px;
-                y: (parent.height - self.height) / 2;
-                border-radius: 9px;
-                border-width: 2px;
-                border-color: root.model.selected ? Theme.verdigris : Theme.text-muted;
-                opacity: root.model.usable ? 1 : 0.35;
-                if root.model.selected: Rectangle {
-                    width: 8px; height: 8px; x: 5px; y: 5px;
-                    border-radius: 4px;
-                    background: Theme.verdigris;
-                }
-            }
-            VerticalLayout {
-                alignment: center;
-                spacing: 2px;
-                horizontal-stretch: 1;
-                min-width: 120px;
-                Text {
-                    text: root.model.name;
-                    font-size: Theme.size-body;
-                    font-weight: root.model.selected ? Theme.semibold : Theme.regular;
-                    color: Theme.text;
-                    wrap: word-wrap;
-                }
-                Muted {
-                    text: Strings.model-hint(root.model.is-default, root.model.fewer-wrong, root.model.asks-more,
-                        root.model.slower, root.model.measured);
-                }
-            }
-            NumCell { text: Strings.model-size(root.model.size-mb); color: Theme.text-muted; }
-            NumCell { text: Strings.model-pct(root.model.correct); }
-            NumCell { text: Strings.model-pct(root.model.wrong); }
-            NumCell { text: Strings.model-pct(root.model.asked); }
-            NumCell { text: Strings.model-secs(root.model.p95); }
-            // What can be done with it.
-            Rectangle {
-                width: 112px;
-                if root.model.state == ModelState.included || root.model.state == ModelState.installed: Text {
-                    text: root.model.state == ModelState.included ? Strings.model-included : Strings.model-installed;
-                    font-size: Theme.size-small;
-                    font-weight: Theme.semibold;
-                    color: Theme.text-muted;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                }
-                if root.model.state == ModelState.available || root.model.state == ModelState.partial: HorizontalLayout {
-                    alignment: end;
-                    VerticalLayout {
-                        alignment: center;
-                        Button {
-                            text: root.model.state == ModelState.partial ? Strings.resume : Strings.download;
-                            clicked => { root.download(); }
-                        }
-                    }
-                }
-                if root.running: HorizontalLayout {
-                    alignment: end;
-                    VerticalLayout {
-                        alignment: center;
-                        Button {
-                            text: Strings.cancel;
-                            kind: ButtonKind.quiet;
-                            enabled: root.model.state == ModelState.downloading;
-                            clicked => { root.cancel(); }
-                        }
-                    }
-                }
-            }
-        }
-        // The download, under the row.
-        if root.running: VerticalLayout {
-            spacing: Theme.s4;
-            padding-left: 30px;
-            ProgressBar {
-                progress: root.model.state == ModelState.downloading ? root.model.progress : 1;
-            }
-            Muted {
-                text: root.model.state == ModelState.verifying ? Strings.model-checking
-                    : root.model.state == ModelState.unpacking ? Strings.model-unpacking
-                    : Strings.update-progress(root.model.done-mb, root.model.total-mb) + " · " + Strings.model-background;
-            }
-        }
-        // Stopped: what happened and how to go on (as the first-run demo).
-        if root.model.state == ModelState.failed: HorizontalLayout {
-            spacing: Theme.s12;
-            padding-left: 30px;
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 2px;
-                Body { text: Strings.download-stopped; color: Theme.alarm; font-weight: Theme.semibold; }
-                Muted { text: root.model.error; }
-            }
-            VerticalLayout {
-                alignment: center;
-                horizontal-stretch: 0;
-                Button { text: Strings.update-retry; clicked => { root.download(); } }
-            }
-        }
     }
 }
 
@@ -463,37 +301,12 @@ export component WizardScreen inherits Rectangle {
                     if root.step == 2: VerticalLayout {
                         spacing: Theme.s12;
                         StepTitle { title: Strings.model-title; body: Strings.model-body; }
-                        VerticalLayout {
-                            spacing: Theme.s4;
-                            HorizontalLayout {
-                                spacing: Theme.s12;
-                                padding-left: Theme.s12 + 18px + Theme.s12;
-                                padding-right: Theme.s8;
-                                Text {
-                                    text: Strings.model-columns[0];
-                                    font-size: Theme.size-small;
-                                    color: Theme.text-muted;
-                                    vertical-alignment: bottom;
-                                    horizontal-stretch: 1;
-                                    min-width: 120px;
-                                }
-                                HeadCell { text: Strings.model-columns[1]; }
-                                HeadCell { text: Strings.model-columns[2]; }
-                                HeadCell { text: Strings.model-columns[3]; }
-                                HeadCell { text: Strings.model-columns[4]; }
-                                HeadCell { text: Strings.model-columns[5]; }
-                                Rectangle { width: 112px; }
-                            }
-                            Rectangle { height: 1px; background: Theme.plate; }
-                            if root.models.length == 0: Body { text: Strings.no-models; }
-                            for m in root.models: ModelRow {
-                                model: m;
-                                choose => { root.choose-model(m.id); }
-                                download => { root.download-model(m.id); }
-                                cancel => { root.cancel-model(m.id); }
-                            }
+                        ModelTable {
+                            models: root.models;
+                            choose(id) => { root.choose-model(id); }
+                            download(id) => { root.download-model(id); }
+                            cancel(id) => { root.cancel-model(id); }
                         }
-                        Muted { text: Strings.model-columns-hint; }
                     }
 
                     // 4. The caller's voice.

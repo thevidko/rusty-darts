@@ -18,7 +18,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::input::TypedTotal;
 use crate::layout::{Arrangement, game_layout_in};
 use crate::main_profile;
-use crate::prefs::{self, PanelStat, Prefs, Setup, ThemeMode, set_panel_stat};
+use crate::prefs::{self, PanelStat, Prefs, Setup, ThemeMode, WindowMode, set_panel_stat};
 use crate::session::{Session, SessionError, SystemSource, now};
 use crate::view::{self, average_text, game_view, summary_view};
 use crate::visit_flow::{Entry, Question, Refusal, Step, VisitFlow};
@@ -232,6 +232,23 @@ fn parse_id(s: &str) -> Option<PlayerId> {
 
 // ---------------------------------------------------------------------------
 // Theme
+
+/// Puts the window into the chosen mode (Settings › Appearance).
+pub fn apply_window_mode(ui: &AppWindow, mode: WindowMode) {
+    let w = ui.window();
+    match mode {
+        WindowMode::Fullscreen => w.set_fullscreen(true),
+        WindowMode::Maximized => {
+            w.set_fullscreen(false);
+            w.set_maximized(true);
+        }
+        WindowMode::Window => {
+            w.set_fullscreen(false);
+            w.set_maximized(false);
+        }
+    }
+    ui.set_window_mode(mode.index());
+}
 
 pub fn apply_theme(ui: &AppWindow, app: &mut App) {
     let dark = match app.prefs.theme {
@@ -2310,6 +2327,15 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
         save_prefs(app);
         apply_theme(&ui, app);
     });
+    on!(ui, shared, on_set_window_mode, |ui, app, i| {
+        app.prefs.window_mode = WindowMode::from_index(i);
+        save_prefs(app);
+        apply_window_mode(&ui, app.prefs.window_mode);
+    });
+    // Every visit is already on disk, so quitting never loses a match.
+    on!(ui, shared, on_quit_app, |_ui, _app| {
+        let _ = slint::quit_event_loop();
+    });
     on!(ui, shared, on_set_game_style, |ui, app, s| {
         set_game_style(&ui, app, s)
     });
@@ -2382,14 +2408,6 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
         app.voice.devices = list.iter().map(|s| s.to_string()).collect();
         voice::refresh_settings(&ui, app);
     });
-    {
-        let weak = ui.as_weak();
-        let shared2 = shared.clone();
-        ui.on_choose_model(move |id| {
-            let ui = weak.unwrap();
-            voice::choose_model(&ui, &shared2, &id);
-        });
-    }
     {
         let weak = ui.as_weak();
         let shared2 = shared.clone();
