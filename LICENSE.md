@@ -17,7 +17,7 @@ dual licensed as above, without any additional terms or conditions.
 
 The name "Rusty Darts", the logo, the wordmarks, the bot badges and the
 installer artwork (everything in `assets/` and the copies of it used by the app,
-such as `crates/app/icons/`) are © 2026 Jiří Dostál, all rights reserved. They
+such as `crates/app/icons/` and `packaging/windows/`) are © 2026 Jiří Dostál, all rights reserved. They
 are **not** covered by the code licenses above.
 
 You may use them unchanged to refer to this project and in unmodified builds of
