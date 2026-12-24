@@ -27,8 +27,9 @@ licence, every Rust crate's licence text (`RUST-CRATES.txt`, generated from
 licences. The source texts live in `packaging/licenses/`.
 
 The larger model `vosk-model-en-us-0.22-lgraph` is not bundled; the user
-can download it from inside the app (the only network access the app
-makes, and only when the user starts it).
+can download it from inside the app, only when they start it. The only
+other network access is the update check against GitHub Releases (see
+README.md, "Updates").
 
 ## Speech recognition
 
@@ -134,9 +135,22 @@ upstream Sofia Sans repository (Google Fonts only ships the variable fonts).
 
 | | |
 |---|---|
-| Component | HTTPS for the optional model downloads only (`ureq` 3 with rustls and the aws-lc-rs crypto provider, Mozilla root certificates from `webpki-roots`) |
+| Component | HTTPS for the optional model downloads and the update check (`ureq` 3 with rustls and the aws-lc-rs crypto provider, Mozilla root certificates from `webpki-roots`) |
 | License | ureq: MIT OR Apache-2.0; rustls: Apache-2.0 OR ISC OR MIT; aws-lc-rs: ISC AND (Apache-2.0 OR ISC); aws-lc-sys: ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause (per its Cargo.toml); webpki-roots: CDLA-Permissive-2.0 |
 | License source | each crate's licence files, collected into `licenses/RUST-CRATES.txt` |
+
+### Updates: minisign-verify, semver, tar, flate2
+
+| | |
+|---|---|
+| Component | Update verification and install (`crates/update`): `minisign-verify` 0.3 checks the signatures (Ed25519 and SLH-DSA), `semver` 1 compares versions, `tar` 0.4 and `flate2` 1 (pure-Rust `miniz_oxide` backend) unpack the Linux release archive |
+| License | minisign-verify: MIT (Frank Denis); semver: MIT OR Apache-2.0; tar: MIT OR Apache-2.0; flate2: MIT OR Apache-2.0; miniz_oxide: MIT OR Zlib OR Apache-2.0 |
+| Source | https://crates.io/crates/minisign-verify, https://crates.io/crates/semver, https://crates.io/crates/tar, https://crates.io/crates/flate2 |
+
+`ed25519-dalek` (BSD-3-Clause) and `blake2` (MIT OR Apache-2.0) are
+used only by the tests, to sign fixtures with a throwaway key; they are not
+shipped. The fixtures in `crates/update/src/fixtures/` were signed with
+`rsign2` (MIT) and throwaway test keys.
 
 ### Other Rust crates
 

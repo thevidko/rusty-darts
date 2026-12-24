@@ -177,8 +177,34 @@ searched in this order, the first folder of a name winning:
 
 Larger speech models are optional downloads from inside the app
 (`crates/app/src/downloads.rs`): HTTPS from alphacephei.com, resumable,
-checked against a pinned SHA-256 and unpacked safely. Nothing else in the app
-uses the network, and the app works fully without them.
+checked against a pinned SHA-256 and unpacked safely. The app works fully
+without them.
+
+## Updates
+
+The only other network use is the update check (`crates/update`). At most
+once a day, in the background, the app asks the GitHub API for the latest
+release of this repository: no token, no user data, a generic User-Agent.
+Offline, it stays quiet. Settings has "Check for updates" and an on/off
+switch; a newer version appears as a notice on the home screen (Update,
+What's new, Later; Later hides that version for 7 days). Pre-releases are
+offered only to copies that run a pre-release themselves.
+
+Every update file must carry a minisign signature from the maintainer's key
+whose signed comment names the expected version, platform and file;
+anything else is deleted and not run. The app never installs an older or
+equal version.
+
+- **Windows:** the installer runs silently, the app closes, and the new
+  version starts by itself. An install for all users asks for administrator
+  rights (UAC).
+- **Linux:** an unpacked release folder you can write to is replaced and
+  the app restarts. Otherwise (a read-only folder, a development build) the
+  notice only links to the release page.
+- Before a new version upgrades the database, it saves a copy beside it,
+  `darts.db.bak-v<old schema>-<time>` (the newest five are kept).
+
+How releases are signed is in [RELEASING.md](RELEASING.md).
 
 ## Building a release
 
@@ -213,11 +239,16 @@ On Windows, building needs Visual Studio's C++ tools; NASM is not needed
 
 ### Releasing on GitHub
 
+The full procedure, including the signing key, is in
+[RELEASING.md](RELEASING.md). In short:
+
 1. Set the version in `Cargo.toml` (`[workspace.package]`), commit.
 2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
 3. The Release workflow builds the Linux tarball and the Windows installer
-   and attaches both, with `SHA256SUMS.txt`, to a **draft** release. Check it
-   and publish it by hand.
+   and attaches both, with `SHA256SUMS.txt`, to a **draft** release.
+4. Sign them locally: `cargo xtask sign-release v0.1.0` (needs `gh` and
+   `minisign`; uploads the `.minisig` files).
+5. Check the draft and publish it: `gh release edit v0.1.0 --draft=false`.
 
 The workflow can also be run by hand (Actions → Release); the files are then
 workflow artifacts, and a draft release only if "draft" is ticked. The voice
