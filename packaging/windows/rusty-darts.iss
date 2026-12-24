@@ -41,7 +41,8 @@ VersionInfoProductName={#AppName}
 ; Per-user install by default (no administrator rights needed). The first
 ; page lets the user choose an install for all users instead, which asks
 ; for elevation. {autopf} is %LOCALAPPDATA%\Programs per user and
-; Program Files for all users.
+; Program Files for all users. An automatic update passes /CURRENTUSER or
+; /ALLUSERS to match the existing install; /ALLUSERS shows a UAC prompt.
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog commandline
 DefaultDirName={autopf}\{#AppName}
@@ -87,9 +88,21 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
+; A normal install: the "Launch Rusty Darts" checkbox on the last page.
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; An automatic update: the app runs this installer with /VERYSILENT
+; /AUTOUPDATE=1 (crates/update) and exits; start the new version when the
+; files are in place. runasoriginaluser: not elevated, even when an
+; all-users update asked for administrator rights.
+Filename: "{app}\{#AppExe}"; Flags: nowait skipifnotsilent runasoriginaluser; Check: IsAutoUpdate
 
 [Code]
+// True when the app started this installer for an automatic update.
+function IsAutoUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:AUTOUPDATE|0}') = '1';
+end;
+
 // Uninstall keeps the user's data (matches, statistics, players, settings,
 // downloaded speech models, own voice packs) unless the user says
 // otherwise. The question defaults to "No" and is never asked in a silent
