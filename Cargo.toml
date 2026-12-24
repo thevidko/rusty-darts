@@ -4,6 +4,7 @@ members = [
     "crates/core",
     "crates/paths",
     "crates/download",
+    "crates/update",
     "crates/bot",
     "crates/voice",
     "crates/caller",
@@ -22,6 +23,7 @@ rust-version = "1.95"
 darts-core = { path = "crates/core" }
 darts-paths = { path = "crates/paths" }
 darts-download = { path = "crates/download" }
+darts-update = { path = "crates/update" }
 darts-bot = { path = "crates/bot" }
 darts-voice = { path = "crates/voice" }
 darts-storage = { path = "crates/storage" }
@@ -44,6 +46,12 @@ slint-build = "1.19.1"
 rodio = { version = "0.23.0", default-features = false, features = ["playback"] }
 toml = "1.2.3"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+minisign-verify = "0.3.2"
+semver = "1.0.28"
+tar = { version = "0.4.47", default-features = false }
+flate2 = "1.1.11"
+ed25519-dalek = "3.0.0"
+blake2 = "0.11.0"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
