@@ -183,7 +183,7 @@ impl Default for Prefs {
         Self {
             theme: ThemeMode::System,
             reduced_motion: false,
-            double_prompts: true,
+            double_prompts: false,
             last_setup: None,
             panel_stats: PanelStat::defaults(),
             keypad_pinned: false,

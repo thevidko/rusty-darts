@@ -112,9 +112,15 @@ pub fn panel_stats(state: &MatchState, player: usize, chosen: &[PanelStat]) -> V
                 PanelStat::Darts => (live.leg_darts.to_string(), false),
                 PanelStat::Round => (leg_round(state).to_string(), false),
                 PanelStat::Checkout => (
-                    totals
-                        .as_ref()
-                        .map_or_else(|| "—".to_owned(), |t| t.checkout_percentage().to_string()),
+                    totals.as_ref().map_or_else(
+                        || "—".to_owned(),
+                        // Without darts at a double (prompts off), the
+                        // share of finish chances taken stands in.
+                        |t| match t.checkout_percentage() {
+                            r if r.percent().is_some() => r.to_string(),
+                            _ => t.checkout_chances().to_string(),
+                        },
+                    ),
                     false,
                 ),
             };

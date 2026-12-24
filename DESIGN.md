@@ -170,7 +170,7 @@ Ignored background talk shows nothing, and so does speech that overlapped the ca
 
 **Unsure:** the active panel shows “Did you say” and the guess at score size with a question mark, `45?`, and below it “Yes” (`1`) and “No” (`2`). `Y`/`Enter` and `N` work too. For easily confused numbers whose partner is also possible now, show both: “14 or 40?” with buttons “14” (`1`), “40” (`2`) and “Neither” (`Esc`). The user can say “yes”, “no” or the number. The score does not change until they answer; any other key closes the question and works as usual.
 
-**After a checkout:** ask “Which dart finished it?” with three large choices, 1, 2 and 3. Ask about darts at a double in the same way. Spoken answers work too: “one/two/three” or “first/second/third” for the dart, “zero/none/one…” for darts at a double. “Undo” during a question forgets the visit, like `Esc`.
+**After a checkout:** ask “Which dart finished it?” with three large choices, 1, 2 and 3. Ask about darts at a double in the same way, but only when Settings › Game › “Ask about darts at a double” is on; it is off by default (decided with the user: the question after almost every visit on a finish was tiring). With it off, checkout % shows “—” and the statistics show checkout chances taken instead; the panel's checkout figure shows the chances taken (legs won / visits that started on a finish). Spoken answers work too: “one/two/three” or “first/second/third” for the dart, “zero/none/one…” for darts at a double. “Undo” during a question forgets the visit, like `Esc`.
 
 ## Motion
 
