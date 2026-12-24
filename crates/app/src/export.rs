@@ -429,17 +429,20 @@ leg,2026-12-24T18:30:00Z,00000000000000000000000000000abc,301,\
         assert_eq!(name_slug("  a/b\\c:d  "), "a-b-c-d");
         assert_eq!(name_slug("???"), "player");
         assert_eq!(iso_date(Timestamp(1_798_137_000_000)), "2026-12-24");
-        let home = Path::new("/home/u");
-        let dirs =
-            "# comment\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOCUMENTS_DIR=\"$HOME/Dokumenty\"\n";
-        assert_eq!(
-            documents_from_user_dirs(dirs, home),
-            Some(PathBuf::from("/home/u/Dokumenty"))
-        );
-        assert_eq!(
-            documents_from_user_dirs("XDG_DOCUMENTS_DIR=\"$HOME/\"", home),
-            None
-        );
+        // XDG user dirs exist only on Linux; "/home/u" is not absolute on Windows.
+        #[cfg(unix)]
+        {
+            let home = Path::new("/home/u");
+            let dirs = "# comment\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOCUMENTS_DIR=\"$HOME/Dokumenty\"\n";
+            assert_eq!(
+                documents_from_user_dirs(dirs, home),
+                Some(PathBuf::from("/home/u/Dokumenty"))
+            );
+            assert_eq!(
+                documents_from_user_dirs("XDG_DOCUMENTS_DIR=\"$HOME/\"", home),
+                None
+            );
+        }
         let dir = std::env::temp_dir().join(format!("rd-export-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = free_path(&dir, "x", "csv");
