@@ -446,11 +446,14 @@ component HistoryTicks inherits HorizontalLayout {
     in property <[int]> visits;
     in property <length> size;
     in property <int> max: 5;
+    // The newest visit waits (a 180 holds its count back until it has
+    // played).
+    in property <bool> hold-last;
     property <int> skip: Math.max(0, visits.length - max);
     spacing: size * 0.3;
     alignment: end;
     for v[i] in root.visits: Rectangle {
-        visible: i >= root.skip;
+        visible: i >= root.skip && !(root.hold-last && i == root.visits.length - 1);
         width: self.visible ? Math.max(root.size * 1.9, label.preferred-width + root.size * 0.5) : 0;
         height: root.size * 1.25;
         y: (parent.height - self.height) / 2;
@@ -780,6 +783,7 @@ export component PlayerPanel inherits Rectangle {
             Rectangle { horizontal-stretch: 1; }
             if root.show-history: HistoryTicks {
                 visits: root.data.history;
+                hold-last: root.ton-holding && root.ton-out <= 0;
                 size: root.layout.small * 0.82;
                 horizontal-stretch: 0;
             }
