@@ -96,8 +96,15 @@ pub const DEFAULT_MODEL_DIR: &str = "models/vosk-model-small-en-us-0.15";
 /// The larger English model with a lookahead graph (supports grammars).
 pub const LGRAPH_MODEL_DIR: &str = "models/vosk-model-en-us-0.22-lgraph";
 
-/// File name searched for when a directory is given as the library path.
-const LIB_FILE_NAME: &str = "libvosk.so";
+/// File names of the Vosk library on this platform, most likely first.
+/// The official Windows build is `libvosk.dll` (MinGW), next to
+/// `libgcc_s_seh-1.dll`, `libstdc++-6.dll` and `libwinpthread-1.dll`.
+#[cfg(windows)]
+pub const LIB_FILE_NAMES: &[&str] = &["libvosk.dll", "vosk.dll"];
+#[cfg(target_os = "macos")]
+pub const LIB_FILE_NAMES: &[&str] = &["libvosk.dylib"];
+#[cfg(not(any(windows, target_os = "macos")))]
+pub const LIB_FILE_NAMES: &[&str] = &["libvosk.so"];
 
 /// Opaque `VoskModel *`.
 type ModelPtr = *mut c_void;
@@ -131,7 +138,7 @@ impl Api {
         // SAFETY: loading a shared library runs its initialisers. libvosk's
         // initialisers are those of a normal C++ library (Kaldi, OpenFst)
         // and have no preconditions on the caller.
-        let lib = unsafe { Library::new(path) }
+        let lib = unsafe { open_library(path) }
             .with_context(|| format!("cannot load the Vosk library {}", path.display()))?;
 
         macro_rules! sym {
@@ -285,7 +292,7 @@ impl Overlay {
     }
 }
 
-/// Symlinks every entry of `from` into `to`, except `skip`.
+/// Links every entry of `from` into `to`, except `skip`.
 fn link_entries(from: &Path, to: &Path, skip: &str) -> anyhow::Result<()> {
     let entries =
         std::fs::read_dir(from).with_context(|| format!("cannot list {}", from.display()))?;
@@ -295,10 +302,91 @@ fn link_entries(from: &Path, to: &Path, skip: &str) -> anyhow::Result<()> {
             continue;
         }
         let target = to.join(entry.file_name());
-        std::os::unix::fs::symlink(entry.path(), &target)
+        link_entry(&entry.path(), &target)
             .with_context(|| format!("cannot link {}", target.display()))?;
     }
     Ok(())
+}
+
+/// A symlink on Unix.
+#[cfg(unix)]
+fn link_entry(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(src, dst)
+}
+
+/// Windows needs a privilege (or developer mode) for symlinks, so folders
+/// are recreated and files hard-linked, falling back to a copy when the
+/// temp folder is on another volume.
+#[cfg(not(unix))]
+fn link_entry(src: &Path, dst: &Path) -> std::io::Result<()> {
+    if src.is_dir() {
+        std::fs::create_dir_all(dst)?;
+        for entry in std::fs::read_dir(src)? {
+            let entry = entry?;
+            link_entry(&entry.path(), &dst.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        std::fs::hard_link(src, dst).or_else(|_| std::fs::copy(src, dst).map(|_| ()))
+    }
+}
+
+/// Opens the library. On Windows the DLL's own folder is searched for its
+/// dependencies (the MinGW runtime DLLs shipped beside `libvosk.dll`).
+///
+/// # Safety
+/// Loading a library runs its initialisers; see [`Api::load`].
+unsafe fn open_library(path: &Path) -> Result<Library, libloading::Error> {
+    #[cfg(windows)]
+    {
+        use libloading::os::windows::{LOAD_WITH_ALTERED_SEARCH_PATH, Library as WinLibrary};
+        let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        // SAFETY: forwarded from the caller.
+        unsafe { WinLibrary::load_with_flags(absolute, LOAD_WITH_ALTERED_SEARCH_PATH) }
+            .map(Library::from)
+    }
+    #[cfg(not(windows))]
+    {
+        // SAFETY: forwarded from the caller.
+        unsafe { Library::new(path) }
+    }
+}
+
+/// The bytes Vosk gets as a path. Vosk opens files with narrow C strings:
+/// UTF-8 on Linux. The Windows build interprets them in the ANSI code page,
+/// so a non-ASCII path (a user name with diacritics) is replaced by its
+/// 8.3 short form when Windows has one.
+fn native_path_bytes(path: &Path) -> Vec<u8> {
+    #[cfg(windows)]
+    {
+        if let Some(short) = path
+            .to_str()
+            .filter(|s| !s.is_ascii())
+            .and_then(|_| short_path(path))
+        {
+            return short.into_bytes();
+        }
+    }
+    path.as_os_str().as_encoded_bytes().to_vec()
+}
+
+/// `GetShortPathNameW`, if it gives a pure ASCII path.
+#[cfg(windows)]
+fn short_path(path: &Path) -> Option<String> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetShortPathNameW(long: *const u16, short: *mut u16, len: u32) -> u32;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut buf = vec![0u16; 1024];
+    // SAFETY: `wide` is NUL-terminated; `buf` has the length passed.
+    let n = unsafe { GetShortPathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
+    if n == 0 || n as usize >= buf.len() {
+        return None;
+    }
+    let short = std::ffi::OsString::from_wide(&buf[..n as usize]);
+    short.into_string().ok().filter(|s| s.is_ascii())
 }
 
 impl Drop for Overlay {
@@ -357,7 +445,11 @@ impl VoskModel {
         options: &ModelOptions,
     ) -> anyhow::Result<Self> {
         let lib_file = if lib_path.is_dir() {
-            lib_path.join(LIB_FILE_NAME)
+            LIB_FILE_NAMES
+                .iter()
+                .map(|n| lib_path.join(n))
+                .find(|p| p.is_file())
+                .unwrap_or_else(|| lib_path.join(LIB_FILE_NAMES[0]))
         } else {
             lib_path.to_path_buf()
         };
@@ -376,7 +468,7 @@ impl VoskModel {
             None => None,
         };
         let load_dir = overlay.as_ref().map_or(model_dir, |o| o.dir.as_path());
-        let c_dir = CString::new(load_dir.as_os_str().as_encoded_bytes())
+        let c_dir = CString::new(native_path_bytes(load_dir))
             .context("the model path contains a NUL byte")?;
         // SAFETY: `c_dir` is a valid NUL-terminated string that outlives the
         // call; vosk_model_new returns NULL on failure, checked below.

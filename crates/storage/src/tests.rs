@@ -216,20 +216,8 @@ fn refuses_newer_schema() {
 }
 
 #[test]
-fn default_path_follows_xdg() {
-    assert_eq!(
-        data_dir(Some("/x/data".into()), Some("/home/u".into())),
-        PathBuf::from("/x/data")
-    );
-    assert_eq!(
-        data_dir(Some("relative".into()), Some("/home/u".into())),
-        PathBuf::from("/home/u/.local/share")
-    );
-    assert_eq!(
-        data_dir(None, Some("/home/u".into())),
-        PathBuf::from("/home/u/.local/share")
-    );
-    assert_eq!(data_dir(None, None), PathBuf::from("."));
+fn default_path_is_in_the_data_folder() {
+    // The rules themselves are tested in darts-paths.
     assert!(default_path().ends_with("rusty-darts/darts.db"));
 }
 

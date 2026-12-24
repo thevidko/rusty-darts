@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/core",
+    "crates/paths",
     "crates/bot",
     "crates/voice",
     "crates/caller",
@@ -18,6 +19,7 @@ rust-version = "1.95"
 
 [workspace.dependencies]
 darts-core = { path = "crates/core" }
+darts-paths = { path = "crates/paths" }
 darts-bot = { path = "crates/bot" }
 darts-voice = { path = "crates/voice" }
 darts-storage = { path = "crates/storage" }

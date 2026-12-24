@@ -35,8 +35,8 @@ use darts_core::event::{
 use darts_core::x01::MatchState;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
-/// Directory name under `$XDG_DATA_HOME`.
-pub const APP_DIR: &str = "rusty-darts";
+/// Directory name under the platform data folder.
+pub use darts_paths::APP_DIR;
 
 /// Longest allowed player name, in Unicode scalar values, after trimming.
 pub const MAX_NAME_CHARS: usize = 40;
@@ -225,27 +225,11 @@ fn filter_params(f: &MatchFilter) -> Vec<Box<dyn rusqlite::ToSql>> {
     ]
 }
 
-/// `$XDG_DATA_HOME/rusty-darts/darts.db`, falling back to
-/// `~/.local/share/rusty-darts/darts.db`, then to `./rusty-darts/darts.db`
-/// if neither variable is set. [`Store::open`] creates the directory.
+/// The default database file: `darts.db` in the user data folder
+/// (`$XDG_DATA_HOME/rusty-darts` on Linux, `%APPDATA%\rusty-darts` on
+/// Windows; see [`darts_paths`]). [`Store::open`] creates the directory.
 pub fn default_path() -> PathBuf {
-    data_dir(
-        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from),
-        std::env::var_os("HOME").map(PathBuf::from),
-    )
-    .join(APP_DIR)
-    .join("darts.db")
-}
-
-fn data_dir(xdg_data_home: Option<PathBuf>, home: Option<PathBuf>) -> PathBuf {
-    // The XDG spec says a relative value must be ignored.
-    if let Some(dir) = xdg_data_home.filter(|d| d.is_absolute()) {
-        return dir;
-    }
-    match home {
-        Some(home) if !home.as_os_str().is_empty() => home.join(".local").join("share"),
-        _ => PathBuf::from("."),
-    }
+    darts_paths::Layout::current().database()
 }
 
 /// Trims a player name and checks it: 1–[`MAX_NAME_CHARS`] characters, no

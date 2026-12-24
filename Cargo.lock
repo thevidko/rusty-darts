@@ -1151,6 +1151,7 @@ dependencies = [
  "darts-bot",
  "darts-caller",
  "darts-core",
+ "darts-paths",
  "darts-storage",
  "darts-voice",
  "libloading 0.9.1",
@@ -1173,6 +1174,7 @@ name = "darts-caller"
 version = "0.1.0"
 dependencies = [
  "darts-core",
+ "darts-paths",
  "hound",
  "rodio",
  "serde",
@@ -1188,11 +1190,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "darts-paths"
+version = "0.1.0"
+
+[[package]]
 name = "darts-storage"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "darts-core",
+ "darts-paths",
  "rusqlite",
  "serde",
  "serde_json",

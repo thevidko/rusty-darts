@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::phrase::Phrase;
 
 /// The folder under the user data directory that holds the app's data.
-pub const APP_DIR: &str = "rusty-darts";
+pub use darts_paths::APP_DIR;
 /// The manifest file in every pack folder.
 pub const MANIFEST: &str = "pack.toml";
 /// The pack used when none is chosen, and for any file the chosen pack lacks.
@@ -160,29 +160,18 @@ pub struct Discovery {
     pub problems: Vec<PackProblem>,
 }
 
-/// The user data directory: `$XDG_DATA_HOME`, else `~/.local/share`
-/// (`%APPDATA%` on Windows).
-pub fn data_dir() -> Option<PathBuf> {
-    let non_empty = |key: &str| std::env::var_os(key).filter(|v| !v.is_empty());
-    if let Some(dir) = non_empty("XDG_DATA_HOME") {
-        return Some(PathBuf::from(dir));
-    }
-    if cfg!(windows)
-        && let Some(dir) = non_empty("APPDATA")
-    {
-        return Some(PathBuf::from(dir));
-    }
-    non_empty("HOME").map(|home| PathBuf::from(home).join(".local/share"))
-}
-
-/// `<data dir>/rusty-darts/voices`, where packs are installed.
+/// `<data dir>/rusty-darts/voices`, where packs are installed. Always
+/// `Some`; the `Option` is kept for callers written against older versions.
 pub fn user_voices_dir() -> Option<PathBuf> {
-    data_dir().map(|d| d.join(APP_DIR).join("voices"))
+    Some(darts_paths::Layout::current().user_voices_dir())
 }
 
-/// The user voices folder followed by `extra` folders.
+/// The voice pack folders searched by default (environment override, the
+/// user voices folder, then the packs bundled with a release; see
+/// [`darts_paths`]), followed by `extra` folders.
 pub fn search_dirs(extra: &[PathBuf]) -> Vec<PathBuf> {
-    user_voices_dir()
+    darts_paths::Layout::current()
+        .voice_roots()
         .into_iter()
         .chain(extra.iter().cloned())
         .collect()
@@ -240,7 +229,7 @@ impl Library {
         Library { packs }
     }
 
-    /// Discovers packs in the user voices folder and `extra` folders.
+    /// Discovers packs in the default folders ([`search_dirs`]) and `extra`.
     pub fn discover(extra: &[PathBuf]) -> (Library, Vec<PackProblem>) {
         let found = discover(&search_dirs(extra));
         (Library::new(found.packs), found.problems)

@@ -1,0 +1,9 @@
+[package]
+name = "darts-paths"
+description = "Where Rusty Darts keeps user data and finds its bundled resources."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

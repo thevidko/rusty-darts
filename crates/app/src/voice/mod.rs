@@ -124,10 +124,13 @@ pub fn vosk_loader_in(
     chosen: Option<String>,
 ) -> EngineLoader {
     Box::new(move || {
-        let roots = roots.unwrap_or_else(models::search_roots);
-        let found = models::find_models(&roots);
+        let (model_roots, lib_roots) = match roots {
+            Some(r) => (r.clone(), r),
+            None => (models::search_roots(), models::library_roots()),
+        };
+        let found = models::find_models(&model_roots);
         let m = models::pick_model(&found, chosen.as_deref()).ok_or(Problem::NoModel)?;
-        let lib = models::find_library(&roots).ok_or(Problem::NoLibrary)?;
+        let lib = models::find_library(&lib_roots).ok_or(Problem::NoLibrary)?;
         let (thresholds, endpoint) = models::tuning(&m.id);
         let options = ModelOptions {
             endpoint,

@@ -1,14 +1,16 @@
 //! Speech models: where they are found and how each one measured.
 //!
 //! Models are folders. They are searched in this order, and the first
-//! folder with a given name wins:
+//! folder with a given name wins (the rules live in `darts_paths`):
 //!
 //! 1. `RUSTY_DARTS_MODELS` (one or more paths, separated like `PATH`),
-//! 2. `$XDG_DATA_HOME/rusty-darts/models` (next to the database),
-//! 3. `./models` (development checkouts).
+//! 2. `<user data>/models` (next to the database; downloads go here),
+//! 3. `resources/models` next to the executable (bundled with a release),
+//! 4. `./models` (development checkouts).
 //!
-//! The Vosk library (`libvosk.so`, `vosk.dll`, `libvosk.dylib`) is looked
-//! for in the same places, directly or one folder down.
+//! The Vosk library (`libvosk.so`, `libvosk.dll`, `libvosk.dylib`) is
+//! looked for in the same places, with `resources/vosk` instead of
+//! `resources/models`, directly or one folder down.
 
 use std::path::{Path, PathBuf};
 
@@ -109,26 +111,14 @@ pub struct FoundModel {
     pub dir: PathBuf,
 }
 
-/// The folders searched for models and the library, in order.
+/// The folders searched for models, in order.
 pub fn search_roots() -> Vec<PathBuf> {
-    roots_from(
-        std::env::var_os("RUSTY_DARTS_MODELS"),
-        darts_storage::default_path()
-            .parent()
-            .map(Path::to_path_buf),
-    )
+    darts_paths::Layout::current().model_roots()
 }
 
-fn roots_from(env: Option<std::ffi::OsString>, app_data: Option<PathBuf>) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = env
-        .map(|v| std::env::split_paths(&v).collect())
-        .unwrap_or_default();
-    if let Some(d) = app_data {
-        roots.push(d.join("models"));
-    }
-    roots.push(PathBuf::from("models"));
-    roots.retain(|r| !r.as_os_str().is_empty());
-    roots
+/// The folders searched for the Vosk library, in order.
+pub fn library_roots() -> Vec<PathBuf> {
+    darts_paths::Layout::current().vosk_roots()
 }
 
 /// True for a Vosk model that can be restricted to a phrase list at run
@@ -181,10 +171,10 @@ pub fn pick_model<'a>(found: &'a [FoundModel], chosen: Option<&str>) -> Option<&
 /// The Vosk library under `roots`: directly in a root or one folder down
 /// (as unpacked from the release zip).
 pub fn find_library(roots: &[PathBuf]) -> Option<PathBuf> {
-    let name = libloading::library_filename("vosk");
+    let names = darts_voice::vosk::LIB_FILE_NAMES;
+    let in_dir = |dir: &Path| names.iter().map(|n| dir.join(n)).find(|p| p.is_file());
     for root in roots {
-        let direct = root.join(&name);
-        if direct.is_file() {
+        if let Some(direct) = in_dir(root) {
             return Some(direct);
         }
         let Ok(entries) = std::fs::read_dir(root) else {
@@ -192,7 +182,7 @@ pub fn find_library(roots: &[PathBuf]) -> Option<PathBuf> {
         };
         let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
         dirs.sort();
-        if let Some(lib) = dirs.iter().map(|d| d.join(&name)).find(|p| p.is_file()) {
+        if let Some(lib) = dirs.iter().find_map(|d| in_dir(d)) {
             return Some(lib);
         }
     }
@@ -222,24 +212,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
-    }
-
-    #[test]
-    fn search_order() {
-        let roots = roots_from(
-            Some(std::env::join_paths(["/a", "/b"]).unwrap()),
-            Some(PathBuf::from("/data/rusty-darts")),
-        );
-        assert_eq!(
-            roots,
-            [
-                PathBuf::from("/a"),
-                PathBuf::from("/b"),
-                PathBuf::from("/data/rusty-darts/models"),
-                PathBuf::from("models"),
-            ]
-        );
-        assert_eq!(roots_from(None, None), [PathBuf::from("models")]);
     }
 
     #[test]
@@ -278,7 +250,7 @@ mod tests {
         let lib_dir = b.join("vosk-linux-x86_64-0.3.45");
         std::fs::create_dir_all(&lib_dir).unwrap();
         assert_eq!(find_library(std::slice::from_ref(&a)), None);
-        let lib = lib_dir.join(libloading::library_filename("vosk"));
+        let lib = lib_dir.join(darts_voice::vosk::LIB_FILE_NAMES[0]);
         std::fs::write(&lib, b"").unwrap();
         assert_eq!(find_library(&[a.clone(), b.clone()]), Some(lib));
         let _ = std::fs::remove_dir_all(a);
