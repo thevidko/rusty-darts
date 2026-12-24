@@ -1,5 +1,6 @@
 //! Development tasks: `cargo xtask <command>`.
 
+mod calibrate;
 mod dataset;
 mod eval;
 mod fetch;
@@ -33,6 +34,8 @@ enum Cmd {
     VoicePack(voicepack::VoicePackArgs),
     /// Validate voice packs and measure duration, peak, loudness and silence.
     CheckPack(voicepack::CheckPackArgs),
+    /// Find each bot level's spread by simulating legs of 501.
+    CalibrateBots(calibrate::CalibrateArgs),
 }
 
 fn main() -> anyhow::Result<()> {
@@ -43,5 +46,6 @@ fn main() -> anyhow::Result<()> {
         Cmd::FetchPiper(args) => piper::run(&args),
         Cmd::VoicePack(args) => voicepack::run(&args),
         Cmd::CheckPack(args) => voicepack::check(&args),
+        Cmd::CalibrateBots(args) => calibrate::run(&args),
     }
 }
