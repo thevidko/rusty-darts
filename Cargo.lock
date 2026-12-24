@@ -1196,7 +1196,7 @@ dependencies = [
 
 [[package]]
 name = "darts-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "darts-bot",
@@ -1218,14 +1218,14 @@ dependencies = [
 
 [[package]]
 name = "darts-bot"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "darts-core",
 ]
 
 [[package]]
 name = "darts-caller"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "darts-core",
  "darts-paths",
@@ -1237,7 +1237,7 @@ dependencies = [
 
 [[package]]
 name = "darts-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1245,7 +1245,7 @@ dependencies = [
 
 [[package]]
 name = "darts-download"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sha2",
  "thiserror 2.0.24",
@@ -1255,11 +1255,11 @@ dependencies = [
 
 [[package]]
 name = "darts-paths"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "darts-storage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "darts-core",
@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "darts-update"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake2",
  "darts-download",
@@ -1290,7 +1290,7 @@ dependencies = [
 
 [[package]]
 name = "darts-voice"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -6653,7 +6653,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",

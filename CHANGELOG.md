@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.1 (2026-12-24)
+
+- Windows: the app now starts on PCs without the Visual C++ Redistributable (msvcp140.dll and vcruntime140.dll are included). If you installed 0.1.0 on Windows, install 0.1.1 over it; your matches and settings stay.
+
 ## v0.1.0 (2026-12-24)
 
 The first release of Rusty Darts.
