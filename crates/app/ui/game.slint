@@ -4,8 +4,9 @@ import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 import { Button, ButtonKind, FocusRing } from "widgets.slint";
 import { Keypad, KeypadTab } from "keypad.slint";
+import { GameStyles } from "styles.slint";
 import {
-    PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
+    GameStyle, PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
     BannerData, BannerKind, StatRow, Flake, MotionKind, StatKind, StatChoice,
     MicData, MicKind, ConfirmData, ConfirmKind
 } from "types.slint";
@@ -255,8 +256,9 @@ component ChoiceButton inherits Rectangle {
 component QuestionView inherits Rectangle {
     in property <QuestionData> question;
     in property <LayoutData> layout;
+    in property <brush> surface: Theme.steel;
     callback answer(int);
-    background: Theme.steel;
+    background: surface;
     property <int> count: question.last - question.first + 1;
     property <length> choice-size: Math.min(self.height * 0.22, self.width / (count * 2.2));
     // Swallow clicks so they do not reach the panel below.
@@ -345,8 +347,9 @@ component AnswerButton inherits Rectangle {
 component ConfirmView inherits Rectangle {
     in property <ConfirmData> confirm;
     in property <LayoutData> layout;
+    in property <brush> surface: Theme.steel;
     callback answer(int);
-    background: Theme.steel;
+    background: surface;
     TouchArea { }
     property <bool> either: confirm.kind == ConfirmKind.either;
     property <string> big: either ? Strings.either(confirm.low, confirm.high)
@@ -401,6 +404,70 @@ component ConfirmView inherits Rectangle {
     }
 }
 
+// "Throwing": who is to throw, as a word and an arrow, not by colour
+// alone (card styles). `size` is its height.
+component TurnTag inherits Rectangle {
+    in property <length> size;
+    in property <bool> round: true;
+    height: size;
+    width: row.preferred-width;
+    border-radius: round ? size / 2 : Theme.radius;
+    background: Theme.accent;
+    accessible-role: text;
+    accessible-label: Strings.throwing;
+    row := HorizontalLayout {
+        padding-left: root.size * (root.round ? 0.42 : 0.3);
+        padding-right: root.size * (root.round ? 0.5 : 0.36);
+        spacing: root.size * 0.22;
+        Path {
+            width: root.size * 0.36;
+            height: root.size * 0.42;
+            y: (parent.height - self.height) / 2;
+            viewbox-width: 1;
+            viewbox-height: 1;
+            commands: "M 0 0 L 1 0.5 L 0 1 Z";
+            fill: Theme.on-accent;
+            stroke-width: 0;
+        }
+        Text {
+            text: Strings.throwing;
+            font-family: Theme.body-family;
+            font-weight: Theme.semibold;
+            font-size: root.size * 0.58;
+            color: Theme.on-accent;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// This leg's visits as a row of small plates, newest on the right
+// (scoreboard style). At most `max` are shown.
+component HistoryTicks inherits HorizontalLayout {
+    in property <[int]> visits;
+    in property <length> size;
+    in property <int> max: 5;
+    property <int> skip: Math.max(0, visits.length - max);
+    spacing: size * 0.3;
+    alignment: end;
+    for v[i] in root.visits: Rectangle {
+        visible: i >= root.skip;
+        width: self.visible ? Math.max(root.size * 1.9, label.preferred-width + root.size * 0.5) : 0;
+        height: root.size * 1.25;
+        y: (parent.height - self.height) / 2;
+        border-radius: Theme.radius;
+        background: i == root.visits.length - 1 ? Theme.plate : Theme.plate.with-alpha(0.55);
+        label := Text {
+            text: v < 0 ? Strings.tick-bust : v;
+            font-family: Theme.score-family;
+            font-weight: Theme.extrabold;
+            font-size: root.size;
+            color: v < 0 ? Theme.alarm : Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export component PlayerPanel inherits Rectangle {
     in property <PanelData> data;
     in property <LayoutData> layout;
@@ -416,8 +483,15 @@ export component PlayerPanel inherits Rectangle {
     // 0 for the active (or focused) player, then the throwing order.
     in property <int> slot;
     in property <duration> swap-delay;
+    in property <GameStyle> style;
+    // The window height, for style tokens.
+    in property <length> window-h;
     callback answer(int);
     callback confirm-answer(int);
+
+    property <bool> classic: GameStyles.rust-level(style);
+    property <color> surface: GameStyles.surface(style, big ? clamp(focus-amount, 0, 1) : 0);
+    property <length> radius: GameStyles.radius(style, window-h);
 
     // Turn change: the panel moves from one slot to the next with a spring
     // once the count has settled. `blend` runs 0 → 1 (with overshoot)
@@ -444,6 +518,12 @@ export component PlayerPanel inherits Rectangle {
     property <float> focus-amount: layout.arrangement == 0 ? 1
         : (from-slot == 0 ? 1 - blend : 0) + (to-slot == 0 ? blend : 0);
     property <bool> big: layout.arrangement <= 1 || (blend > 0.5 ? to-slot == 0 : from-slot == 0);
+    // Card styles mark the thrower with a tag: the player in the focus
+    // slot, while someone is to throw (not over a won match).
+    // It goes at the middle of the swap, so a shrinking card never shows
+    // a ghost of it.
+    property <bool> tagged: !classic && big && focus-amount > 0.5 && banner.kind != BannerKind.match;
+    property <length> tag-size: Math.min(layout.name * 0.86, root.height * 0.12);
 
     // The moment clock: each change of `data.pulse` runs it once, linearly,
     // over Theme.moment; effects pick their own window of it in ms.
@@ -519,7 +599,11 @@ export component PlayerPanel inherits Rectangle {
         i >= root.data.stats.length ? 1000000px
             : (Strings.panel-stat(root.data.stats[i].kind, root.data.stats[i].value, root.data.stats[i].bust).character-count * 0.5 + 0.3) * root.layout.small + root.stat-gap
     }
-    property <length> stat-room: root.width - 2 * root.pad + root.stat-gap;
+    // The scoreboard keeps room for this leg's last visits beside them.
+    property <bool> show-history: GameStyles.history(root.style) && root.data.history.length > 0 && root.layout.show-last;
+    property <length> history-w: !root.show-history ? 0
+        : Math.min(root.data.history.length, 5) * root.layout.small * 0.82 * 2.2 + root.stat-gap;
+    property <length> stat-room: root.width - 2 * root.pad + root.stat-gap - root.history-w;
     property <int> stat-fit: (stat-w(0) <= stat-room ? 1 : 0)
         + (stat-w(0) + stat-w(1) <= stat-room ? 1 : 0)
         + (stat-w(0) + stat-w(1) + stat-w(2) <= stat-room ? 1 : 0)
@@ -530,11 +614,29 @@ export component PlayerPanel inherits Rectangle {
     property <int> stat-count: !layout.show-last ? 0 : !layout.show-averages ? Math.min(1, stat-fit) : stat-fit;
 
     clip: true;
-    background: Theme.steel;
+    background: root.surface;
+    border-radius: root.radius;
     accessible-role: groupbox;
     accessible-label: data.name;
 
-    RustFill {
+    // Card styles: a won leg turns the winner's card to rust, which holds
+    // with the words and lets go with them (the classic style fills the
+    // rust level instead).
+    property <float> win: root.full && !root.classic ? 1 : 0;
+    animate win { duration: root.full ? Theme.rise : Theme.clear; easing: Theme.ease-fade; }
+    // The scoreboard's name band.
+    if GameStyles.band(root.style) && root.big: Rectangle {
+        y: 0;
+        height: root.pad * 1.6 + root.name-row-h;
+        background: Theme.plate;
+    }
+    if !root.classic && root.win > 0.001: Rectangle {
+        background: Theme.rust;
+        border-radius: root.radius;
+        opacity: root.win;
+    }
+
+    if root.classic: RustFill {
         level: root.leg-held ? root.data.leg-level-from : root.data.level;
         full: root.full;
         bump: root.bump;
@@ -557,7 +659,7 @@ export component PlayerPanel inherits Rectangle {
 
     // Turn marker: a solid bar across the top of the active panel (shape,
     // not colour, says whose turn it is). It follows the swap.
-    Rectangle {
+    if root.classic: Rectangle {
         y: 0;
         height: Math.max(4px, root.layout.name * 0.14);
         width: parent.width * clamp(root.focus-amount, 0, 1);
@@ -574,6 +676,15 @@ export component PlayerPanel inherits Rectangle {
         spacing: 0;
         HorizontalLayout {
             spacing: root.pad;
+            // Card styles: "Throwing" leads the thrower's name; it stays
+            // until the turn swaps and fades with it.
+            if root.tagged: TurnTag {
+                size: root.tag-size;
+                round: GameStyles.tag-round(root.style);
+                y: (parent.height - self.height) / 2;
+                opacity: clamp(root.focus-amount * 2 - 1, 0, 1);
+                horizontal-stretch: 0;
+            }
             Text {
                 text: root.data.name;
                 font-family: Theme.score-family;
@@ -610,6 +721,25 @@ export component PlayerPanel inherits Rectangle {
                 // Hidden while the 180 shows; fades in once it has gone.
                 opacity: root.ton-holding ? Ease.window(root.ton-out, 0, 0.15) : 1;
             }
+            // Scoreboard: the thrower's score is underlined with a rust
+            // stroke, the eaten edge of the brand.
+            if GameStyles.underline(root.style) && root.tagged: Path {
+                property <int> digits: root.data.remaining >= 100 ? 3 : root.data.remaining >= 10 ? 2 : 1;
+                property <length> score-w: Math.max(2, self.digits) * ScoreMetrics.cell-em * root.score-size;
+                width: self.score-w * 0.9;
+                height: Math.max(6px, root.score-size * 0.07);
+                x: (parent.width - self.width) / 2;
+                y: Math.min(parent.height - self.height, (parent.height + root.score-size * ScoreMetrics.cap-em) / 2 + root.score-size * 0.05);
+                viewbox-x: 0;
+                viewbox-y: 0;
+                viewbox-width: 1000;
+                viewbox-height: 100;
+                fit: fill;
+                commands: root.data.edge-fill;
+                fill: Theme.accent;
+                stroke-width: 0;
+                opacity: clamp(root.focus-amount, 0, 1) * (root.ton-holding ? Ease.window(root.ton-out, 0, 0.15) : 1);
+            }
         }
         Rectangle {
             height: root.layout.route * 1.2;
@@ -639,7 +769,7 @@ export component PlayerPanel inherits Rectangle {
         }
         HorizontalLayout {
             spacing: root.stat-gap;
-            height: root.stat-count > 0 ? root.layout.small * 1.3 : 0;
+            height: root.stat-count > 0 || root.show-history ? root.layout.small * 1.3 : 0;
             for i in root.stat-count: Text {
                 text: Strings.panel-stat(root.data.stats[i].kind, root.data.stats[i].value, root.data.stats[i].bust);
                 font-size: root.layout.small;
@@ -648,6 +778,11 @@ export component PlayerPanel inherits Rectangle {
                 horizontal-stretch: 0;
             }
             Rectangle { horizontal-stretch: 1; }
+            if root.show-history: HistoryTicks {
+                visits: root.data.history;
+                size: root.layout.small * 0.82;
+                horizontal-stretch: 0;
+            }
         }
     }
 
@@ -705,7 +840,7 @@ export component PlayerPanel inherits Rectangle {
     // and the steel behind it thins to show the count.
     // Where the big score's centre sits (see the VerticalLayout above).
     property <length> name-row-h: root.layout.name * 1.2;
-    property <length> stats-h: root.stat-count > 0 ? root.layout.small * 1.3 : 0;
+    property <length> stats-h: root.stat-count > 0 || root.show-history ? root.layout.small * 1.3 : 0;
     property <length> score-cy: root.pad + root.name-row-h
         + (root.height - 2 * root.pad - root.name-row-h - root.layout.route * 1.2 - root.stats-h) / 2;
     if root.ton-shown: Rectangle {
@@ -714,8 +849,24 @@ export component PlayerPanel inherits Rectangle {
         // by the time the count below slows into place.
         property <float> e: Ease.out-cubic(root.ton-exit);
         Rectangle {
-            background: Theme.steel;
+            background: root.surface;
+            border-radius: root.radius;
             opacity: 1 - Ease.out-cubic(root.ton-exit);
+        }
+        // Card styles: a ring of the accent bursts out from the middle
+        // with the number and is gone before it settles.
+        if !root.classic && root.bursting && !Theme.reduced-motion: Rectangle {
+            property <float> t: Ease.window(root.ms, Theme.ring-at-ms, Theme.ring-ms);
+            property <length> d: Math.max(root.width, root.height) * (0.25 + 1.25 * Ease.out-cubic(self.t));
+            visible: self.t > 0 && self.t < 1;
+            width: self.d;
+            height: self.d;
+            x: (parent.width - self.d) / 2;
+            y: (parent.height - self.d) / 2;
+            border-radius: self.d / 2;
+            border-width: Math.max(3px, root.layout.name * 0.5 * (1 - self.t));
+            border-color: Theme.accent;
+            opacity: 1 - Ease.in-cubic(self.t);
         }
         // Edge to edge at rest. Sized through the font size, not a
         // transform, so every renderer draws it the same.
@@ -758,12 +909,43 @@ export component PlayerPanel inherits Rectangle {
     if root.data.active && root.question.kind != QuestionKind.none: QuestionView {
         question: root.question;
         layout: root.layout;
+        surface: root.surface;
+        border-radius: root.radius;
         answer(n) => { root.answer(n); }
     }
     if root.data.active && root.confirm.kind != ConfirmKind.none: ConfirmView {
         confirm: root.confirm;
         layout: root.layout;
+        surface: root.surface;
+        border-radius: root.radius;
         answer(n) => { root.confirm-answer(n); }
+    }
+
+    // Card styles: the thrower's frame (cards) or bar (scoreboard) in the
+    // accent, on top of everything. It follows the swap, turns alarm with
+    // a bust's word and flares on a 180.
+    property <float> bust-flash: root.busting && root.show-banner && root.banner.kind == BannerKind.bust ? 1 - root.bust-out : 0;
+    property <float> flare: root.bursting && root.ton-shown && !Theme.reduced-motion
+        ? Math.sin(Ease.window(root.ms, 0, Theme.flare-ms) * 180deg) : 0;
+    property <length> frame-w: GameStyles.frame(root.style, root.layout.name);
+    property <float> lit: root.tagged ? clamp(root.focus-amount, 0, 1) : 0;
+    property <color> frame-color: Theme.alarm.mix(Theme.accent, root.bust-flash);
+    // A bust tints the card towards alarm while its word shows.
+    if !root.classic && root.bust-flash > 0.001: Rectangle {
+        border-radius: root.radius;
+        background: Theme.alarm.with-alpha(0.12 * root.bust-flash);
+    }
+    if GameStyles.outlined(root.style): Rectangle {
+        border-radius: root.radius;
+        background: transparent;
+        border-width: Math.max(1px, root.frame-w * root.lit + root.frame-w * 2 * root.flare, root.frame-w * 1.8 * root.bust-flash);
+        border-color: root.lit > 0.01 || root.bust-flash > 0.01 ? root.frame-color : Theme.card-line;
+    }
+    if !root.classic && !GameStyles.outlined(root.style): Rectangle {
+        y: 0;
+        height: root.frame-w * (1 + 2 * root.flare + 0.8 * root.bust-flash);
+        width: parent.width * Math.max(root.lit, root.bust-flash);
+        background: root.frame-color;
     }
 }
 
@@ -1404,6 +1586,7 @@ export component GameScreen inherits Rectangle {
     in property <bool> keypad-open;
     in property <bool> keypad-pinned;
     in property <[StatRow]> stat-rows;
+    in property <GameStyle> style;
     // Layout for the panels' area, decided in Rust: (area width, window
     // width, window height, players).
     pure callback compute-layout(length, length, length, int) -> LayoutData;
@@ -1420,7 +1603,9 @@ export component GameScreen inherits Rectangle {
 
     public function focus-game() { scope.focus(); }
 
-    background: Theme.steel;
+    background: GameStyles.backdrop(style);
+    // Space around and between the players (0 in the classic style).
+    property <length> gut: GameStyles.gutter(style, root.height);
     // The keypad slides in from the right edge with a spring; the panels
     // make room for it, so it never covers the active score.
     property <length> keypad-w: Math.min(Math.max(240px, (root.height - root.full-layout.strip-height) * 0.5), root.width * 0.34);
@@ -1428,10 +1613,14 @@ export component GameScreen inherits Rectangle {
     animate reserve { duration: Theme.slide; easing: Theme.ease-spring; }
     property <length> area-w: root.width - Math.max(0, root.reserve);
     property <LayoutData> full-layout: compute-layout(root.width, root.width, root.height, panels.length);
-    property <LayoutData> layout: compute-layout(area-w, root.width, root.height, panels.length);
+    property <LayoutData> layout: compute-layout(area-w - 2 * gut, root.width, root.height, panels.length);
     property <int> n: panels.length;
     property <length> body-h: self.height - layout.strip-height;
-    property <length> active-w: area-w * layout.active-share;
+    // The players' area inside the gutter; each panel then gives up half
+    // a gutter on every side, so gaps and margins are one gutter wide.
+    property <length> pa-w: area-w - gut;
+    property <length> pa-h: body-h - gut;
+    property <length> active-w: pa-w * layout.active-share;
     // After a recorded visit the turn swaps once the visit's sequence is
     // over (Theme.swap-delay-ms); an undo swaps back at once.
     property <duration> swap-delay: motion == MotionKind.undo || motion == MotionKind.instant ? 0ms
@@ -1442,24 +1631,24 @@ export component GameScreen inherits Rectangle {
     // in throwing order.
     pure function gx(slot: int, index: int) -> length {
         layout.arrangement == 0 ? 0
-            : layout.arrangement == 1 ? (index == 0 ? 0 : (slot == 0 ? area-w - active-w : active-w))
+            : layout.arrangement == 1 ? (index == 0 ? 0 : (slot == 0 ? pa-w - active-w : active-w))
             : layout.arrangement == 2 ? (slot == 0 ? 0 : active-w)
             : 0
     }
     pure function gy(slot: int) -> length {
         layout.arrangement <= 1 ? 0
-            : layout.arrangement == 2 ? (slot == 0 ? 0 : (slot - 1) * body-h / Math.max(1, n - 1))
-            : (slot == 0 ? 0 : body-h * layout.active-share + (slot - 1) * body-h * (1 - layout.active-share) / Math.max(1, n - 1))
+            : layout.arrangement == 2 ? (slot == 0 ? 0 : (slot - 1) * pa-h / Math.max(1, n - 1))
+            : (slot == 0 ? 0 : pa-h * layout.active-share + (slot - 1) * pa-h * (1 - layout.active-share) / Math.max(1, n - 1))
     }
     pure function gw(slot: int) -> length {
-        layout.arrangement == 0 ? area-w
-            : layout.arrangement <= 2 ? (slot == 0 ? active-w : area-w - active-w)
-            : area-w
+        layout.arrangement == 0 ? pa-w
+            : layout.arrangement <= 2 ? (slot == 0 ? active-w : pa-w - active-w)
+            : pa-w
     }
     pure function gh(slot: int) -> length {
-        layout.arrangement <= 1 ? body-h
-            : layout.arrangement == 2 ? (slot == 0 ? body-h : body-h / Math.max(1, n - 1))
-            : (slot == 0 ? body-h * layout.active-share : body-h * (1 - layout.active-share) / Math.max(1, n - 1))
+        layout.arrangement <= 1 ? pa-h
+            : layout.arrangement == 2 ? (slot == 0 ? pa-h : pa-h / Math.max(1, n - 1))
+            : (slot == 0 ? pa-h * layout.active-share : pa-h * (1 - layout.active-share) / Math.max(1, n - 1))
     }
 
     scope := FocusScope {
@@ -1486,15 +1675,18 @@ export component GameScreen inherits Rectangle {
         confirm: root.confirm;
         answer(v) => { root.answer(v); }
         confirm-answer(v) => { root.confirm-answer(v); }
-        x: root.gx(self.from-slot, p.index) + (root.gx(self.to-slot, p.index) - root.gx(self.from-slot, p.index)) * self.blend;
-        y: root.gy(self.from-slot) + (root.gy(self.to-slot) - root.gy(self.from-slot)) * self.blend;
-        width: root.gw(self.from-slot) + (root.gw(self.to-slot) - root.gw(self.from-slot)) * self.blend;
-        height: root.gh(self.from-slot) + (root.gh(self.to-slot) - root.gh(self.from-slot)) * self.blend;
+        style: root.style;
+        window-h: root.height;
+        x: root.gut + root.gx(self.from-slot, p.index) + (root.gx(self.to-slot, p.index) - root.gx(self.from-slot, p.index)) * self.blend;
+        y: root.gut + root.gy(self.from-slot) + (root.gy(self.to-slot) - root.gy(self.from-slot)) * self.blend;
+        width: root.gw(self.from-slot) + (root.gw(self.to-slot) - root.gw(self.from-slot)) * self.blend - root.gut;
+        height: root.gh(self.from-slot) + (root.gh(self.to-slot) - root.gh(self.from-slot)) * self.blend - root.gut;
     }
 
-    // Thin seams between rows so stacked panels with equal rust stay apart.
+    // Thin seams between rows so stacked panels with equal rust stay apart
+    // (the classic style; the others have gaps).
     for p in root.panels: Rectangle {
-        visible: root.layout.arrangement >= 2 && p.slot >= 2;
+        visible: GameStyles.rust-level(root.style) && root.layout.arrangement >= 2 && p.slot >= 2;
         x: root.layout.arrangement == 2 ? root.active-w : 0;
         width: root.layout.arrangement == 2 ? root.area-w - root.active-w : root.area-w;
         y: root.gy(p.slot);

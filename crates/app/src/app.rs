@@ -17,16 +17,16 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::input::TypedTotal;
 use crate::layout::{Arrangement, game_layout_in};
-use crate::prefs::{PanelStat, Prefs, Setup, ThemeMode, set_panel_stat};
+use crate::prefs::{self, PanelStat, Prefs, Setup, ThemeMode, set_panel_stat};
 use crate::session::{Session, SessionError, SystemSource, now};
 use crate::view::{self, average_text, game_view, summary_view};
 use crate::visit_flow::{Entry, Question, Refusal, Step, VisitFlow};
 use crate::voice::caller::{Say, Won};
 use crate::voice::ui as voice;
 use crate::{
-    AppWindow, BannerData, BannerKind, BotPick, Flake, LayoutData, MotionKind, PanelData,
-    PanelStat as UiStat, PickPlayer, PlayerRow, QuestionData, QuestionKind, RecentRow, Screen,
-    StatChoice, StatKind, StatRow, Strings, StripData, StripKind, SummaryLegData,
+    AppWindow, BannerData, BannerKind, BotPick, Flake, GameStyle, LayoutData, MotionKind,
+    PanelData, PanelStat as UiStat, PickPlayer, PlayerRow, QuestionData, QuestionKind, RecentRow,
+    Screen, StatChoice, StatKind, StatRow, Strings, StripData, StripKind, SummaryLegData,
     SummaryPlayerData, Theme,
 };
 
@@ -240,12 +240,30 @@ pub fn apply_theme(ui: &AppWindow, app: &mut App) {
         app.scheme_overridden = true;
     }
     ui.set_theme_mode(app.prefs.theme.index());
+    ui.set_game_style(ui_game_style(app.prefs.game_style));
     ui.set_reduced_motion(app.prefs.reduced_motion);
     ui.set_double_prompts(app.prefs.double_prompts);
     ui.set_bot_speed(app.prefs.bot_speed.index());
     ui.set_keypad_pinned(app.prefs.keypad_pinned);
     ui.set_stat_choices(stat_choices(&app.prefs.panel_stats));
     ui.set_voice_muted(app.prefs.voice_muted);
+}
+
+fn ui_game_style(s: prefs::GameStyle) -> GameStyle {
+    match s {
+        prefs::GameStyle::Cards => GameStyle::Cards,
+        prefs::GameStyle::Scoreboard => GameStyle::Scoreboard,
+        prefs::GameStyle::Rust => GameStyle::Rust,
+    }
+}
+
+pub fn set_game_style(ui: &AppWindow, app: &mut App, style: GameStyle) {
+    app.prefs.game_style = prefs::GameStyle::ALL
+        .into_iter()
+        .find(|s| ui_game_style(*s) == style)
+        .unwrap_or_default();
+    save_prefs(app);
+    ui.set_game_style(style);
 }
 
 fn ui_stat_kind(k: PanelStat) -> StatKind {
@@ -895,6 +913,7 @@ fn panel_data(
         legs: i32::from(p.legs),
         sets: i32::from(p.sets),
         darts: p.darts_in_leg as i32,
+        history: ModelRc::new(VecModel::from(p.history.clone())),
         edge_fill: ss(&p.edge.fill),
         stats: ModelRc::new(VecModel::from(stats)),
         pulse: pulse.0,
@@ -2154,6 +2173,9 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
         app.prefs.theme = ThemeMode::from_index(i);
         save_prefs(app);
         apply_theme(&ui, app);
+    });
+    on!(ui, shared, on_set_game_style, |ui, app, s| {
+        set_game_style(&ui, app, s)
     });
     on!(ui, shared, on_set_reduced_motion, |ui, app, v| {
         app.prefs.reduced_motion = v;

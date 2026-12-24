@@ -78,6 +78,11 @@ fn main() -> anyhow::Result<()> {
                 _ => {}
             }
             a.prefs.reduced_motion = std::env::var_os("RUSTY_DARTS_REDUCED").is_some();
+            match std::env::var("RUSTY_DARTS_STYLE").as_deref() {
+                Ok("scoreboard") => a.prefs.game_style = prefs::GameStyle::Scoreboard,
+                Ok("rust") => a.prefs.game_style = prefs::GameStyle::Rust,
+                _ => {}
+            }
         }
         app::apply_theme(&ui, &mut a);
     }

@@ -14,7 +14,7 @@ import {
     SummaryPlayerData, SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
     MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome,
     StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow,
-    ImportFile
+    ImportFile, GameStyle
 } from "types.slint";
 
 export { Theme, Strings, PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
@@ -22,7 +22,7 @@ export { Theme, Strings, PanelData, LayoutData, StripData, StripKind, QuestionDa
     SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
     MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome,
     StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow,
-    ImportFile }
+    ImportFile, GameStyle }
 
 export component AppWindow inherits Window {
     title: Strings.app-title;
@@ -48,6 +48,8 @@ export component AppWindow inherits Window {
         Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
     }
     in property <int> theme-mode;
+    in property <GameStyle> game-style;
+    callback set-game-style(GameStyle);
     in property <bool> reduced-motion;
     in property <bool> double-prompts: true;
     in property <int> bot-speed: 1;
@@ -272,6 +274,7 @@ export component AppWindow inherits Window {
         menu-confirm: root.menu-confirm;
         stat-choices: root.stat-choices;
         stat-rows: root.stat-rows;
+        style: root.game-style;
         key(k) => { return root.game-key(k); }
         answer(v) => { root.game-answer(v); }
         toggle-pin => { root.toggle-pin(); }

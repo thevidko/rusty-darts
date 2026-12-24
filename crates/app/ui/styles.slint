@@ -1,0 +1,67 @@
+// Game screen styles (DESIGN.md "Game screen styles"). A style is a set
+// of tokens here, read by the player panels in game.slint; the game itself
+// (counting, moments, input, layout rules) is the same in every style.
+//
+// To add a style: a value in `GameStyle` (types.slint), its name and line
+// in strings.slint (`style-name`, `style-hint`), its tokens below, its
+// value in `prefs::GameStyle`, and, only if it needs one, a decoration of
+// its own in `PlayerPanel`.
+
+import { Theme } from "theme.slint";
+import { GameStyle } from "types.slint";
+
+export global GameStyles {
+    // Behind the players.
+    public pure function backdrop(s: GameStyle) -> color {
+        s == GameStyle.scoreboard ? Theme.slate : Theme.steel
+    }
+    // A player's own surface; `lit` is 1 for the thrower, 0 for the
+    // others, in between while the turn swaps. Cards sink back a little
+    // when not throwing.
+    public pure function surface(s: GameStyle, lit: float) -> color {
+        s == GameStyle.cards ? Theme.plate.mix(Theme.card-idle, lit) : Theme.steel
+    }
+    // Space around and between the players, from the window height.
+    // 0 runs the panels edge to edge.
+    public pure function gutter(s: GameStyle, h: length) -> length {
+        s == GameStyle.cards ? clamp(h * 0.018, 8px, 32px)
+            : s == GameStyle.scoreboard ? clamp(h * 0.007, 3px, 12px)
+            : 0px
+    }
+    public pure function radius(s: GameStyle, h: length) -> length {
+        s == GameStyle.cards ? clamp(h * 0.02, 10px, 36px)
+            : s == GameStyle.scoreboard ? 3px
+            : 0px
+    }
+    // The rust level climbs each panel as its score falls: the classic
+    // style only. Elsewhere rust is the accent, not a score.
+    public pure function rust-level(s: GameStyle) -> bool {
+        s == GameStyle.rust
+    }
+    // The thrower's frame (cards) or bar across the top (scoreboard),
+    // from the name size.
+    public pure function frame(s: GameStyle, name: length) -> length {
+        s == GameStyle.cards ? clamp(name * 0.085, 3px, 10px)
+            : s == GameStyle.scoreboard ? clamp(name * 0.12, 4px, 16px)
+            : 0px
+    }
+    // Cards outline every player; the scoreboard draws a bar instead.
+    public pure function outlined(s: GameStyle) -> bool {
+        s == GameStyle.cards
+    }
+    // The tag's corners: a pill on cards, a plate on the scoreboard.
+    public pure function tag-round(s: GameStyle) -> bool {
+        s == GameStyle.cards
+    }
+    // The scoreboard: names on a band, a rust underline under the
+    // thrower's score, and this leg's visits beside the figures.
+    public pure function band(s: GameStyle) -> bool {
+        s == GameStyle.scoreboard
+    }
+    public pure function underline(s: GameStyle) -> bool {
+        s == GameStyle.scoreboard
+    }
+    public pure function history(s: GameStyle) -> bool {
+        s == GameStyle.scoreboard
+    }
+}

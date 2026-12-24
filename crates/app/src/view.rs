@@ -156,6 +156,9 @@ pub struct PanelView {
     pub legs: u8,
     pub sets: u8,
     pub darts_in_leg: u32,
+    /// This player's visits in the current leg, oldest first: the points,
+    /// or -1 for a bust.
+    pub history: Vec<i32>,
     pub edge: rust_edge::Edge,
     /// The figures chosen in settings.
     pub stats: Vec<StatValue>,
@@ -245,6 +248,18 @@ pub fn game_view(state: &MatchState, chosen: &[PanelStat]) -> GameView {
                 legs: state.legs_won_in_set()[i],
                 sets: state.sets_won()[i],
                 darts_in_leg: live.leg_darts,
+                history: leg
+                    .visits
+                    .iter()
+                    .filter(|v| v.visit.player == i)
+                    .map(|v| {
+                        if v.visit.bust {
+                            -1
+                        } else {
+                            i32::from(v.scored)
+                        }
+                    })
+                    .collect(),
                 edge: rust_edge::edge(match_id, leg.number, i),
                 stats: panel_stats(state, i, chosen),
                 // The leg just won is the one before the current leg.
@@ -466,6 +481,29 @@ mod tests {
         let v = game_view(s.state(), &PanelStat::defaults());
         assert_eq!(v.active, Some(0));
         assert_eq!(v.panels[0].route.targets.len(), 3);
+    }
+
+    #[test]
+    fn history_lists_this_legs_visits_with_busts() {
+        let mut src = TestSource::default();
+        let mut s = Session::start(&NoLog, &mut src, config(2, 301, 2)).unwrap();
+        s.record(&NoLog, &mut src, visit(0, 100, 3, None)).unwrap();
+        s.record(&NoLog, &mut src, visit(1, 60, 3, None)).unwrap();
+        s.record(&NoLog, &mut src, visit(0, 140, 3, None)).unwrap();
+        s.record(&NoLog, &mut src, visit(1, 45, 3, None)).unwrap();
+        // 61 left: 70 is a bust.
+        s.record(
+            &NoLog,
+            &mut src,
+            Visit {
+                bust: true,
+                ..visit(0, 70, 3, None)
+            },
+        )
+        .unwrap();
+        let v = game_view(s.state(), &PanelStat::defaults());
+        assert_eq!(v.panels[0].history, vec![100, 140, -1]);
+        assert_eq!(v.panels[1].history, vec![60, 45]);
     }
 
     #[test]

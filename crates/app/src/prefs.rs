@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 pub const KEY_THEME: &str = "appearance.theme";
 pub const KEY_REDUCED_MOTION: &str = "appearance.reduced_motion";
+pub const KEY_GAME_STYLE: &str = "appearance.game_style";
 pub const KEY_DOUBLE_PROMPTS: &str = "game.double_prompts";
 pub const KEY_LAST_SETUP: &str = "game.last_setup";
 pub const KEY_PANEL_STATS: &str = "game.panel_stats";
@@ -129,6 +130,27 @@ impl ThemeMode {
     }
 }
 
+/// How the game screen draws the players (Settings › Appearance). Each
+/// style is a set of tokens and a few components in `ui/styles.slint` and
+/// `ui/game.slint`; the game itself behaves the same in every one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameStyle {
+    /// Calm plate cards; the thrower's card has a rust frame and a tag.
+    #[default]
+    Cards,
+    /// A scoreboard: large numerals on slate, a rust underline under the
+    /// thrower and this leg's visits.
+    Scoreboard,
+    /// The original look: rust climbs each panel as its score falls.
+    Rust,
+}
+
+impl GameStyle {
+    /// Every style, in the order Settings lists them.
+    pub const ALL: [GameStyle; 3] = [GameStyle::Cards, GameStyle::Scoreboard, GameStyle::Rust];
+}
+
 /// The last match setup, for "Play again" and the new match screen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Setup {
@@ -156,6 +178,7 @@ impl Default for Setup {
 pub struct Prefs {
     pub theme: ThemeMode,
     pub reduced_motion: bool,
+    pub game_style: GameStyle,
     pub double_prompts: bool,
     pub last_setup: Option<Setup>,
     /// Figures shown on player panels, in display order.
@@ -183,6 +206,7 @@ impl Default for Prefs {
         Self {
             theme: ThemeMode::System,
             reduced_motion: false,
+            game_style: GameStyle::Cards,
             double_prompts: false,
             last_setup: None,
             panel_stats: PanelStat::defaults(),
@@ -219,6 +243,11 @@ impl Prefs {
                 .ok()
                 .flatten()
                 .unwrap_or(d.reduced_motion),
+            game_style: store
+                .setting(KEY_GAME_STYLE)
+                .ok()
+                .flatten()
+                .unwrap_or(d.game_style),
             double_prompts: store
                 .setting(KEY_DOUBLE_PROMPTS)
                 .ok()
@@ -288,6 +317,7 @@ impl Prefs {
     pub fn save(&self, store: &Store) -> anyhow::Result<()> {
         store.set_setting(KEY_THEME, &self.theme)?;
         store.set_setting(KEY_REDUCED_MOTION, &self.reduced_motion)?;
+        store.set_setting(KEY_GAME_STYLE, &self.game_style)?;
         store.set_setting(KEY_DOUBLE_PROMPTS, &self.double_prompts)?;
         store.set_setting(KEY_PANEL_STATS, &self.panel_stats)?;
         store.set_setting(KEY_KEYPAD_PINNED, &self.keypad_pinned)?;
@@ -317,6 +347,7 @@ mod tests {
         let p = Prefs {
             theme: ThemeMode::Light,
             reduced_motion: true,
+            game_style: GameStyle::Scoreboard,
             double_prompts: false,
             last_setup: Some(Setup {
                 players: vec![PlayerId(7)],
@@ -416,6 +447,20 @@ mod tests {
         }
         assert_eq!(BotSpeed::from_index(9), BotSpeed::Normal);
         assert_eq!(BotSpeed::from_index(-1), BotSpeed::Normal);
+    }
+
+    #[test]
+    fn game_style_defaults_to_cards_and_reads_its_names() {
+        assert_eq!(Prefs::default().game_style, GameStyle::Cards);
+        let store = Store::open_in_memory().unwrap();
+        store.set_setting(KEY_GAME_STYLE, &"rust").unwrap();
+        assert_eq!(Prefs::load(&store).game_style, GameStyle::Rust);
+        store.set_setting(KEY_GAME_STYLE, &"neon").unwrap();
+        assert_eq!(
+            Prefs::load(&store).game_style,
+            GameStyle::Cards,
+            "an unknown style (from a newer version) falls back to the default"
+        );
     }
 
     #[test]

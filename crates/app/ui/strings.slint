@@ -76,6 +76,10 @@ export global Strings {
     public pure function sets-count(n: int) -> string { "sets " + n }
     public pure function last-visit(n: int) -> string { "last " + n }
     out property <string> last-bust: "last bust";
+    // Game screen styles: the thrower's tag, and a bust among this leg's
+    // visits (scoreboard).
+    out property <string> throwing: "Throwing";
+    out property <string> tick-bust: "B";
     public pure function average(a: string) -> string { "average " + a }
     // Quiet figures on a panel: a short label and the value.
     public pure function stat-label(kind: StatKind) -> string {

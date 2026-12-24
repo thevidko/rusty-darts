@@ -28,6 +28,10 @@ export struct Flake {
     spin: float,
 }
 
+// How the game screen draws the players (Settings › Appearance); see
+// styles.slint. Cards is the default.
+export enum GameStyle { cards, scoreboard, rust }
+
 export enum BannerKind { none, bust, ton-eighty, leg, set, match }
 
 // How the next change to the panels should move.
@@ -64,6 +68,8 @@ export struct PanelData {
     legs: int,
     sets: int,
     darts: int,
+    // This player's visits in the current leg, oldest first; -1 is a bust.
+    history: [int],
     edge-fill: string,
     // The quiet figures chosen in settings, in display order.
     stats: [PanelStat],

@@ -21,6 +21,15 @@ export global Theme {
     out property <color> rust-edge: dark ? #E8834A : #A8431D;
     out property <color> verdigris: dark ? #6CC2AC : #1C6354;
     out property <color> alarm: dark ? #FFB3A7 : #96201B;
+    // The brand accent: the rust edge. Frames, tags, underlines and other
+    // graphics; text on an accent fill uses `on-accent`.
+    out property <color> accent: rust-edge;
+    out property <color> on-accent: steel;
+    // Game screen styles (styles.slint): the scoreboard's board behind its
+    // cells, and the hairline around a card that is not throwing.
+    out property <color> slate: dark ? #122127 : #B7C4C3;
+    out property <color> card-line: text.with-alpha(0.12);
+    out property <color> card-idle: plate.mix(steel, 0.55);
     // Scrim behind dialogs: the background, partly see-through.
     out property <color> scrim: steel.with-alpha(0.94);
     // Later darts of a checkout route.
@@ -112,8 +121,15 @@ export global Theme {
     out property <float> leg-words-ms: 420;
     out property <float> leg-hold-ms: rise-ms + 800;
     out property <float> leg-out-ms: 250;
-    out property <float> leg-content-in-at-ms: leg-hold-ms + 150;
+    // The new leg's scores wait for the words to go, so the two never
+    // overlap.
+    out property <float> leg-content-in-at-ms: leg-hold-ms + leg-out-ms;
     out property <float> leg-content-in-ms: 300;
+    // Card styles: on a 180 the thrower's frame flares and settles.
+    out property <float> flare-ms: 640;
+    // ...and a ring bursts out from the middle with the number.
+    out property <float> ring-at-ms: 40;
+    out property <float> ring-ms: 620;
     // The winner's words stay until the summary opens.
     out property <float> match-to-summary-ms: 2400;
     // With reduced motion, a moment's words stay this long.
