@@ -116,6 +116,7 @@ pub struct App {
     /// What voice heard for the visit being entered, shown once recorded.
     pub heard: Option<String>,
     pub st: crate::stats_screen::StatsState,
+    pub profiles: crate::profile_ui::ProfileState,
 }
 
 /// The in-game menu (DESIGN.md "In-game menu"). Rust owns the cursor, so
@@ -189,6 +190,7 @@ impl App {
             caller: crate::caller::CallerHub::default(),
             heard: None,
             st: crate::stats_screen::StatsState::default(),
+            profiles: crate::profile_ui::ProfileState::default(),
         }
     }
 }
@@ -1660,6 +1662,8 @@ pub fn summary_play_again(ui: &AppWindow, app: &mut App) {
 
 pub fn show_players(ui: &AppWindow, app: &mut App) {
     app.pl.editing = None;
+    app.profiles = Default::default();
+    crate::profile_ui::push(ui, app);
     ui.set_pl_message(SharedString::new());
     refresh_players(ui, app);
     ui.set_screen(Screen::Players);
@@ -1796,6 +1800,15 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
     on!(ui, shared, on_open_settings, |ui, app| open_settings(
         &ui, app
     ));
+    on!(ui, shared, on_pl_export, |ui, app, id| {
+        crate::profile_ui::export(&ui, app, &id)
+    });
+    on!(ui, shared, on_pl_set_import_open, |ui, app, v| {
+        crate::profile_ui::set_import_open(&ui, app, v)
+    });
+    on!(ui, shared, on_pl_import, |ui, app, path| {
+        crate::profile_ui::import(&ui, app, &path)
+    });
     on!(ui, shared, on_open_statistics, |ui, app| {
         crate::stats_screen::show_statistics(&ui, app)
     });

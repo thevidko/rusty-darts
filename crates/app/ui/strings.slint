@@ -269,6 +269,30 @@ export global Strings {
     out property <string> restore: "Restore";
     out property <string> show-archived: "Show archived players";
     out property <string> archived: "Archived";
+    out property <string> export-profile: "Export profile";
+    out property <string> import-profile: "Import profile…";
+    out property <string> profile-hint: "A profile holds a player and every match they played, so you can move them to another computer. Statistics are worked out again from the matches.";
+    public pure function profile-saved(name: string, path: string) -> string { "Saved " + name + "'s profile to " + path }
+    public pure function profile-save-failed(why: string) -> string { "Could not save the profile: " + why }
+    out property <string> import-title: "Import a profile";
+    public pure function import-found(dir: string) -> string { "Profiles in " + dir + ":" }
+    out property <string> import-none-found: "No profile files found there. Type the path of one below.";
+    out property <string> import-path: "Path to a .dartsprofile.json file";
+    out property <string> import-action: "Import";
+    out property <string> import-not-profile: "That file is not a Rusty Darts player profile. Nothing was imported.";
+    out property <string> import-too-new: "That profile was made by a newer version of Rusty Darts. Update the app to import it. Nothing was imported.";
+    out property <string> import-damaged: "That profile is damaged, so nothing was imported.";
+    out property <string> import-conflict: "A match in that profile is stored here with different visits, so nothing was imported.";
+    public pure function import-failed(why: string) -> string { "Could not import the profile (" + why + "). Nothing was imported." }
+    out property <string> import-nothing-new: "Everything in that profile is already here. Nothing changed.";
+    public pure function import-done(added: int, reused: int, matches: int, extended: int, skipped: int) -> string {
+        "Imported: " + added + (added == 1 ? " player added, " : " players added, ")
+            + reused + " already here; "
+            + matches + (matches == 1 ? " match added" : " matches added")
+            + (extended > 0 ? ", " + extended + " completed" : "")
+            + (skipped > 0 ? ", " + skipped + " already here." : ".")
+    }
+    public pure function import-renamed(from: string, to: string) -> string { "“" + from + "” was taken, so the new player is “" + to + "”." }
     out property <string> archive-hint: "Archived players are hidden from new matches. Their statistics stay.";
 
     // Settings

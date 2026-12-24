@@ -13,14 +13,16 @@ import {
     BannerData, BannerKind, StatRow, RecentRow, PickPlayer, PlayerRow,
     SummaryPlayerData, SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
     MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome,
-    StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow
+    StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow,
+    ImportFile
 } from "types.slint";
 
 export { Theme, Strings, PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
     BannerData, BannerKind, StatRow, RecentRow, PickPlayer, PlayerRow, SummaryPlayerData,
     SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
     MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome,
-    StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow }
+    StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow,
+    ImportFile }
 
 export component AppWindow inherits Window {
     title: Strings.app-title;
@@ -141,6 +143,14 @@ export component AppWindow inherits Window {
     callback pl-cancel-rename();
     callback pl-set-archived(string, bool);
     callback pl-set-show-archived(bool);
+    in property <string> pl-note;
+    in property <bool> pl-note-error;
+    in property <bool> pl-import-open;
+    in property <string> pl-import-dir;
+    in property <[ImportFile]> pl-import-files;
+    callback pl-export(string);
+    callback pl-set-import-open(bool);
+    callback pl-import(string);
 
     // Settings
     in property <[StatChoice]> stat-choices;
@@ -296,6 +306,14 @@ export component AppWindow inherits Window {
         cancel-rename => { root.pl-cancel-rename(); }
         set-archived(id, a) => { root.pl-set-archived(id, a); }
         set-show-archived(v) => { root.pl-set-show-archived(v); }
+        note: root.pl-note;
+        note-error: root.pl-note-error;
+        import-open: root.pl-import-open;
+        import-dir: root.pl-import-dir;
+        import-files: root.pl-import-files;
+        export-profile(id) => { root.pl-export(id); }
+        set-import-open(v) => { root.pl-set-import-open(v); }
+        import-profile(path) => { root.pl-import(path); }
         init => { self.focus-primary(); }
     }
 

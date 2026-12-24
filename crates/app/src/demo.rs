@@ -54,6 +54,8 @@ pub const SCREENS: &[&str] = &[
     "statistics-long-name",
     "statistics-checkout",
     "statistics-exported",
+    "players-import",
+    "players-imported",
     "about",
     "mic-starting",
     "mic-listening",
@@ -514,6 +516,44 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
                 // XDG_DOCUMENTS_DIR to a scratch folder).
                 a.st.export_legs = true;
                 crate::stats_screen::export_csv(ui, &mut a);
+            }
+        }
+        "players-import" | "players-imported" => {
+            // A profile from "another computer": Jiří with 20 matches,
+            // written to the export folder (set XDG_DOCUMENTS_DIR to a
+            // scratch folder). Here a different Jiří already exists.
+            let other = darts_storage::Store::open_in_memory()?;
+            let mut rng = crate::rust_edge::SplitMix64::new(11);
+            let me = PlayerId(u128::from(rng.next_u64()));
+            let rival = PlayerId(u128::from(rng.next_u64()));
+            for (id, name) in [(me, NAMES[0]), (rival, NAMES[2])] {
+                other.add_player(&PlayerRecord {
+                    id,
+                    name: name.to_owned(),
+                    kind: PlayerKind::Human,
+                    created: now(),
+                    archived: false,
+                })?;
+            }
+            let plans = crate::demo_history::history_plans(
+                (me, NAMES[0].to_owned()),
+                (rival, NAMES[2].to_owned()),
+                20,
+                30,
+                0,
+                now(),
+                &mut rng,
+            );
+            crate::demo_history::seed(&other, &plans, &mut rng)?;
+            let profile = other.export_profile(me, now())?;
+            let path = crate::export::export_dir().join("Jiří-2026-12-20.dartsprofile.json");
+            std::fs::write(&path, darts_storage::profile::profile_json(&profile))?;
+            let mut a = shared.borrow_mut();
+            add_players(&mut a, &[NAMES[0], NAMES[1]]);
+            app::show_players(ui, &mut a);
+            crate::profile_ui::set_import_open(ui, &mut a, true);
+            if screen == "players-imported" {
+                crate::profile_ui::import(ui, &mut a, &path.display().to_string());
             }
         }
         "statistics-empty" => {

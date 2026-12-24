@@ -9,7 +9,7 @@ import {
 } from "widgets.slint";
 import {
     RecentRow, PickPlayer, PlayerRow, SummaryPlayerData, SummaryLegData, StatChoice, StatKind,
-    MicData, MicKind, ChoiceItem, TestData, TestOutcome, StatsData, StatsPick, BoardCell, BoardLabel
+    MicData, MicKind, ChoiceItem, TestData, TestOutcome, StatsData, StatsPick, BoardCell, BoardLabel, ImportFile
 } from "types.slint";
 
 // A centred content column that scrolls when the window is short.
@@ -627,7 +627,16 @@ export component PlayersScreen inherits Page {
     callback cancel-rename();
     callback set-archived(string, bool);
     callback set-show-archived(bool);
+    in property <string> note;
+    in property <bool> note-error;
+    in property <bool> import-open;
+    in property <string> import-dir;
+    in property <[ImportFile]> import-files;
+    callback export-profile(string);
+    callback set-import-open(bool);
+    callback import-profile(string);
     property <string> edit-text;
+    property <string> import-path;
     public function focus-primary() { name.grab-focus(); }
     escape => { root.back(); }
 
@@ -696,9 +705,81 @@ export component PlayersScreen inherits Page {
             clicked => { root.start-rename(p.id); }
         }
         if root.editing-id != p.id: Button {
+            text: Strings.export-profile;
+            kind: ButtonKind.quiet;
+            clicked => { root.export-profile(p.id); }
+        }
+        if root.editing-id != p.id: Button {
             text: p.archived ? Strings.restore : Strings.archive;
             kind: ButtonKind.quiet;
             clicked => { root.set-archived(p.id, !p.archived); }
+        }
+    }
+    if root.note != "": Text {
+        text: root.note;
+        font-size: Theme.size-body;
+        color: root.note-error ? Theme.alarm : Theme.text;
+        wrap: word-wrap;
+    }
+    // Import: profile files found in the export folder, or a typed path.
+    if !root.import-open: HorizontalLayout {
+        alignment: start;
+        Button {
+            text: Strings.import-profile;
+            clicked => { root.set-import-open(true); }
+        }
+    }
+    if root.import-open: Rectangle {
+        background: Theme.plate;
+        border-radius: Theme.radius;
+        height: box.preferred-height;
+        box := VerticalLayout {
+            padding: Theme.s20;
+            spacing: Theme.s12;
+            SectionTitle { text: Strings.import-title; }
+            Muted { text: Strings.profile-hint; }
+            Body { text: root.import-files.length > 0 ? Strings.import-found(root.import-dir) : Strings.import-none-found; }
+            for f in root.import-files: HorizontalLayout {
+                spacing: Theme.s12;
+                Text {
+                    text: f.name;
+                    font-size: Theme.size-body;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                Muted {
+                    text: f.date;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                    horizontal-stretch: 0;
+                }
+                Button {
+                    text: Strings.import-action;
+                    kind: ButtonKind.primary;
+                    clicked => { root.import-profile(f.path); }
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.s8;
+                path-field := TextField {
+                    placeholder: Strings.import-path;
+                    edited(t) => { root.import-path = t; }
+                    accepted(t) => { root.import-profile(t); }
+                    escape => { root.set-import-open(false); }
+                }
+                Button {
+                    text: Strings.import-action;
+                    enabled: root.import-path != "";
+                    clicked => { root.import-profile(root.import-path); }
+                }
+                Button {
+                    text: Strings.cancel;
+                    kind: ButtonKind.quiet;
+                    clicked => { root.set-import-open(false); }
+                }
+            }
         }
     }
     Toggle {

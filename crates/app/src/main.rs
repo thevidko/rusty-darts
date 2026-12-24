@@ -9,6 +9,7 @@ mod headless;
 mod input;
 mod layout;
 mod prefs;
+mod profile_ui;
 mod rust_edge;
 mod session;
 mod stats_screen;
