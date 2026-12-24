@@ -19,6 +19,8 @@ use crate::{AppWindow, Screen};
 pub const SCREENS: &[&str] = &[
     "empty-home",
     "home",
+    "home-profile",
+    "home-profile-long",
     "home-many",
     "home-discard",
     "new-match",
@@ -386,6 +388,32 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
                 app::show_home(ui, &mut a);
             }
         }
+        "home-profile" | "home-profile-long" => {
+            // 40 matches of history, the main profile set, one match left
+            // unfinished.
+            let mut a = shared.borrow_mut();
+            let me = if screen == "home-profile-long" {
+                LONG_NAME
+            } else {
+                NAMES[0]
+            };
+            let ids = add_players(&mut a, &[me, NAMES[1], NAMES[2]]);
+            let mut rng = crate::rust_edge::SplitMix64::new(11);
+            let plans = crate::demo_history::history_plans(
+                (ids[0], me.to_owned()),
+                (ids[1], NAMES[1].to_owned()),
+                40,
+                60,
+                0,
+                now(),
+                &mut rng,
+            );
+            crate::demo_history::seed(&a.store, &plans, &mut rng)?;
+            crate::main_profile::set_main_profile(&a.store, ids[0])?;
+            app::start_match(ui, &mut a, setup(vec![ids[0], ids[1]], 501, 3));
+            play(&mut a, &[100, 85]);
+            app::show_home(ui, &mut a);
+        }
         "home-many" | "home-discard" => {
             let mut a = shared.borrow_mut();
             let mut ids = add_players(&mut a, &NAMES[..4]);
@@ -601,6 +629,7 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
             let mut a = shared.borrow_mut();
             let ids = add_players(&mut a, &[NAMES[0], NAMES[1], LONG_NAME, NAMES[2]]);
             a.store.set_player_archived(ids[3], true)?;
+            crate::main_profile::set_main_profile(&a.store, ids[0])?;
             a.pl.show_archived = true;
             app::show_players(ui, &mut a);
             a.pl.show_archived = true;

@@ -14,6 +14,7 @@ mod export;
 mod headless;
 mod input;
 mod layout;
+mod main_profile;
 mod prefs;
 mod profile_ui;
 mod rust_edge;

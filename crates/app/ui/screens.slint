@@ -11,7 +11,7 @@ import {
 import {
     RecentRow, PickPlayer, BotPick, PlayerRow, SummaryPlayerData, SummaryLegData, StatChoice, StatKind,
     MicData, MicKind, ChoiceItem, TestData, TestOutcome, StatsData, StatsPick, BoardCell, BoardLabel, ImportFile,
-    GameStyle
+    GameStyle, HomeProfile
 } from "types.slint";
 
 // A centred content column that scrolls when the window is short.
@@ -123,15 +123,101 @@ component OpenMatchRow inherits Rectangle {
     }
 }
 
+// Players to pick, in one row that scrolls sideways when it is too long.
+component PickRow inherits Flickable {
+    in property <[StatsPick]> picks;
+    callback pick(string);
+    height: row.preferred-height;
+    content-width: Math.max(self.width, row.preferred-width);
+    row := HorizontalLayout {
+        spacing: Theme.s8;
+        alignment: start;
+        padding: Theme.focus-width + Theme.focus-gap;
+        for p in root.picks: Button {
+            text: p.name;
+            badge: p.level;
+            selected: p.selected;
+            max-width: 260px;
+            accessible-checked: p.selected;
+            clicked => { root.pick(p.id); }
+        }
+    }
+}
+
+// A figure on the profile card: the value large, what it is below.
+component ProfileFigure inherits VerticalLayout {
+    in property <string> value;
+    in property <string> label;
+    in property <string> note;
+    spacing: 2px;
+    alignment: center;
+    horizontal-stretch: 0;
+    Text {
+        text: root.value;
+        font-family: Theme.score-family;
+        font-weight: Theme.extrabold;
+        font-size: Theme.size-display;
+        color: Theme.text;
+    }
+    Text { text: root.label; font-size: Theme.size-small; color: Theme.text-muted; }
+    if root.note != "": Text { text: root.note; font-size: Theme.size-small; color: Theme.text-muted; }
+}
+
+// The last results as letters on plates: a win filled, a loss outlined,
+// so it never relies on colour.
+component FormRow inherits VerticalLayout {
+    in property <[bool]> form;
+    spacing: Theme.s8;
+    alignment: center;
+    horizontal-stretch: 0;
+    HorizontalLayout {
+        spacing: Theme.s4;
+        alignment: start;
+        if root.form.length == 0: Text {
+            text: Strings.profile-no-form;
+            font-size: Theme.size-body;
+            color: Theme.text-muted;
+            height: 32px;
+            vertical-alignment: center;
+        }
+        for won in root.form: Rectangle {
+            width: 28px;
+            height: 32px;
+            border-radius: Theme.radius;
+            background: won ? Theme.text : transparent;
+            border-width: won ? 0 : 2px;
+            border-color: Theme.text-muted;
+            accessible-role: text;
+            accessible-label: Strings.form-label(won);
+            Text {
+                text: won ? Strings.form-win : Strings.form-loss;
+                font-size: Theme.size-body;
+                font-weight: Theme.semibold;
+                color: won ? Theme.steel : Theme.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    Text { text: Strings.profile-form; font-size: Theme.size-small; color: Theme.text-muted; }
+}
+
 export component HomeScreen inherits Page {
     in property <[RecentRow]> open-matches;
     in property <bool> can-play-again;
     in property <string> play-again-detail;
     in property <[RecentRow]> recent;
+    in property <HomeProfile> profile;
+    // Humans to pick from when no main profile is set.
+    in property <[StatsPick]> humans;
+    in property <string> message;
     callback continue-match(string);
     callback discard-match(string);
     callback play-again();
     callback new-match();
+    callback quick-game();
+    callback set-profile(string);
+    callback create-profile(string) -> bool;
     callback open-players();
     callback open-statistics();
     callback open-settings();
@@ -155,12 +241,125 @@ export component HomeScreen inherits Page {
         }
     }
 
-    Text {
-        text: Strings.app-title;
-        font-family: Theme.score-family;
-        font-weight: Theme.extrabold;
-        font-size: Theme.size-display;
-        color: Theme.text;
+    // The wordmark, then where else to go.
+    HorizontalLayout {
+        spacing: Theme.s8;
+        Wordmark {
+            height: 64px;
+            width: 146px;
+            horizontal-stretch: 0;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: Theme.s8;
+                Button { text: Strings.statistics; kind: ButtonKind.quiet; clicked => { root.open-statistics(); } }
+                Button { text: Strings.players; kind: ButtonKind.quiet; clicked => { root.open-players(); } }
+                Button { text: Strings.settings; kind: ButtonKind.quiet; clicked => { root.open-settings(); } }
+            }
+        }
+    }
+
+    // The main profile: name, recent average, form and best checkout.
+    if root.profile.has: Rectangle {
+        background: Theme.plate;
+        border-radius: Theme.radius * 2;
+        height: card.preferred-height;
+        card := HorizontalLayout {
+            padding: Theme.s20;
+            spacing: Theme.s32;
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.profile.name;
+                    font-size: Theme.size-title;
+                    font-weight: Theme.semibold;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                Text { text: Strings.main-profile; font-size: Theme.size-small; color: Theme.text-muted; }
+            }
+            ProfileFigure {
+                value: root.profile.average;
+                label: Strings.profile-average;
+                note: Strings.profile-matches(root.profile.matches);
+            }
+            FormRow { form: root.profile.form; }
+            ProfileFigure {
+                value: root.profile.best-checkout;
+                label: Strings.profile-best-checkout;
+            }
+        }
+    }
+
+    // No main profile yet: a calm question in place of the card.
+    if !root.profile.has: Rectangle {
+        border-radius: Theme.radius * 2;
+        border-width: 1px;
+        border-color: Theme.plate;
+        height: who.preferred-height;
+        who := VerticalLayout {
+            padding: Theme.s20;
+            spacing: Theme.s12;
+            SectionTitle { text: Strings.who-are-you; }
+            Muted { text: Strings.who-hint; }
+            if root.humans.length > 0: PickRow {
+                picks: root.humans;
+                pick(id) => { root.set-profile(id); }
+            }
+            if root.humans.length > 0: Muted { text: Strings.who-new-hint; }
+            HorizontalLayout {
+                spacing: Theme.s8;
+                your-name := TextField {
+                    placeholder: Strings.your-name;
+                    accepted(t) => { if root.create-profile(t) { self.clear(); } }
+                }
+                Button {
+                    text: Strings.its-me;
+                    clicked => { if root.create-profile(your-name.text) { your-name.clear(); } }
+                }
+            }
+            if root.message != "": Text {
+                text: root.message;
+                font-size: Theme.size-body;
+                color: Theme.alarm;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // What to do now.
+    VerticalLayout {
+        spacing: Theme.s8;
+        HorizontalLayout {
+            spacing: Theme.s8;
+            alignment: start;
+            primary := Button {
+                kind: ButtonKind.primary;
+                font-size: Theme.size-large;
+                min-height: 64px;
+                text: root.can-play-again ? Strings.play-again : Strings.new-match;
+                clicked => {
+                    if root.can-play-again { root.play-again(); }
+                    else { root.new-match(); }
+                }
+            }
+            if root.can-play-again: Button {
+                text: Strings.new-match;
+                min-height: 64px;
+                clicked => { root.new-match(); }
+            }
+            if root.profile.has: Button {
+                text: Strings.quick-game(root.profile.quick-level);
+                badge: root.profile.quick-level;
+                min-height: 64px;
+                clicked => { root.quick-game(); }
+            }
+        }
+        if root.can-play-again: Muted { text: root.play-again-detail; wrap: no-wrap; overflow: elide; }
     }
     if root.open-matches.length > 0: SectionTitle { text: Strings.unfinished-matches; }
     // A long list scrolls on its own, so the page stays calm.
@@ -188,31 +387,6 @@ export component HomeScreen inherits Page {
                 }
             }
         }
-    }
-    VerticalLayout {
-        spacing: Theme.s8;
-        primary := Button {
-            kind: ButtonKind.primary;
-            font-size: Theme.size-large;
-            min-height: 64px;
-            text: root.can-play-again ? Strings.play-again : Strings.new-match;
-            clicked => {
-                if root.can-play-again { root.play-again(); }
-                else { root.new-match(); }
-            }
-        }
-        if root.can-play-again: Muted { text: root.play-again-detail; }
-    }
-    HorizontalLayout {
-        spacing: Theme.s8;
-        alignment: start;
-        if root.can-play-again: Button {
-            text: Strings.new-match;
-            clicked => { root.new-match(); }
-        }
-        Button { text: Strings.players; clicked => { root.open-players(); } }
-        Button { text: Strings.statistics; clicked => { root.open-statistics(); } }
-        Button { text: Strings.settings; clicked => { root.open-settings(); } }
     }
     SectionTitle { text: Strings.recent-matches; }
     if root.recent.length == 0: Body { text: Strings.no-matches; }
@@ -727,6 +901,7 @@ export component PlayersScreen inherits Page {
     in property <string> import-dir;
     in property <[ImportFile]> import-files;
     callback export-profile(string);
+    callback set-main(string);
     callback set-import-open(bool);
     callback import-profile(string);
     property <string> edit-text;
@@ -770,6 +945,14 @@ export component PlayersScreen inherits Page {
             overflow: elide;
             horizontal-stretch: 1;
         }
+        if root.editing-id != p.id && p.main: Text {
+            text: Strings.main-profile;
+            font-size: Theme.size-small;
+            font-weight: Theme.semibold;
+            color: Theme.verdigris;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
         if root.editing-id != p.id && p.archived: Muted {
             text: Strings.archived;
             vertical-alignment: center;
@@ -797,6 +980,11 @@ export component PlayersScreen inherits Page {
             text: Strings.rename;
             kind: ButtonKind.quiet;
             clicked => { root.start-rename(p.id); }
+        }
+        if root.editing-id != p.id && !p.main && !p.archived: Button {
+            text: Strings.set-main;
+            kind: ButtonKind.quiet;
+            clicked => { root.set-main(p.id); }
         }
         if root.editing-id != p.id: Button {
             text: Strings.export-profile;
@@ -1540,27 +1728,6 @@ component Figure inherits VerticalLayout {
         font-size: Theme.size-small;
         color: Theme.text-muted;
         wrap: word-wrap;
-    }
-}
-
-// Players to pick, in one row that scrolls sideways when it is too long.
-component PickRow inherits Flickable {
-    in property <[StatsPick]> picks;
-    callback pick(string);
-    height: row.preferred-height;
-    content-width: Math.max(self.width, row.preferred-width);
-    row := HorizontalLayout {
-        spacing: Theme.s8;
-        alignment: start;
-        padding: Theme.focus-width + Theme.focus-gap;
-        for p in root.picks: Button {
-            text: p.name;
-            badge: p.level;
-            selected: p.selected;
-            max-width: 260px;
-            accessible-checked: p.selected;
-            clicked => { root.pick(p.id); }
-        }
     }
 }
 

@@ -14,7 +14,7 @@ import {
     SummaryPlayerData, SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
     MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome,
     StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow,
-    ImportFile, GameStyle
+    ImportFile, GameStyle, HomeProfile
 } from "types.slint";
 
 export { Theme, Strings, PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
@@ -22,7 +22,7 @@ export { Theme, Strings, PanelData, LayoutData, StripData, StripKind, QuestionDa
     SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
     MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome,
     StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow,
-    ImportFile, GameStyle }
+    ImportFile, GameStyle, HomeProfile }
 
 export component AppWindow inherits Window {
     title: Strings.app-title;
@@ -66,6 +66,13 @@ export component AppWindow inherits Window {
     callback continue-match(string);
     callback discard-match(string);
     callback play-again();
+    in property <HomeProfile> home-profile;
+    in property <[StatsPick]> home-humans;
+    in property <string> home-message;
+    callback quick-game();
+    callback home-set-profile(string);
+    callback home-create-profile(string) -> bool;
+    callback pl-set-main(string);
     callback new-match();
     callback go-home();
     callback open-players();
@@ -221,6 +228,12 @@ export component AppWindow inherits Window {
         discard-match(id) => { root.discard-match(id); }
         play-again => { root.play-again(); }
         new-match => { root.new-match(); }
+        profile: root.home-profile;
+        humans: root.home-humans;
+        message: root.home-message;
+        quick-game => { root.quick-game(); }
+        set-profile(id) => { root.home-set-profile(id); }
+        create-profile(name) => { return root.home-create-profile(name); }
         open-players => { root.open-players(); }
         open-statistics => { root.open-statistics(); }
         open-settings => { root.open-settings(); }
@@ -322,6 +335,7 @@ export component AppWindow inherits Window {
         import-dir: root.pl-import-dir;
         import-files: root.pl-import-files;
         export-profile(id) => { root.pl-export(id); }
+        set-main(id) => { root.pl-set-main(id); }
         set-import-open(v) => { root.pl-set-import-open(v); }
         import-profile(path) => { root.pl-import(path); }
         init => { self.focus-primary(); }

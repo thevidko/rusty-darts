@@ -284,6 +284,23 @@ export struct PlayerRow {
     id: string,
     name: string,
     archived: bool,
+    // The main profile (Home's player).
+    main: bool,
+}
+
+// The main profile's card on Home. Values are ready to show; "—" when
+// unknown.
+export struct HomeProfile {
+    has: bool,
+    name: string,
+    // 3-dart average over the last 30 days, and the matches behind it.
+    average: string,
+    matches: int,
+    // The last matches against others, oldest first: true for a win.
+    form: [bool],
+    best-checkout: string,
+    // The bot level a quick game picks.
+    quick-level: int,
 }
 
 export struct SummaryPlayerData {

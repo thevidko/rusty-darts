@@ -17,6 +17,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::input::TypedTotal;
 use crate::layout::{Arrangement, game_layout_in};
+use crate::main_profile;
 use crate::prefs::{self, PanelStat, Prefs, Setup, ThemeMode, set_panel_stat};
 use crate::session::{Session, SessionError, SystemSource, now};
 use crate::view::{self, average_text, game_view, summary_view};
@@ -24,10 +25,10 @@ use crate::visit_flow::{Entry, Question, Refusal, Step, VisitFlow};
 use crate::voice::caller::{Say, Won};
 use crate::voice::ui as voice;
 use crate::{
-    AppWindow, BannerData, BannerKind, BotPick, Flake, GameStyle, LayoutData, MotionKind,
-    PanelData, PanelStat as UiStat, PickPlayer, PlayerRow, QuestionData, QuestionKind, RecentRow,
-    Screen, StatChoice, StatKind, StatRow, Strings, StripData, StripKind, SummaryLegData,
-    SummaryPlayerData, Theme,
+    AppWindow, BannerData, BannerKind, BotPick, Flake, GameStyle, HomeProfile, LayoutData,
+    MotionKind, PanelData, PanelStat as UiStat, PickPlayer, PlayerRow, QuestionData, QuestionKind,
+    RecentRow, Screen, StatChoice, StatKind, StatRow, StatsPick, Strings, StripData, StripKind,
+    SummaryLegData, SummaryPlayerData, Theme,
 };
 
 /// Timers for sequences run from Rust (DESIGN.md "Motion"). Every time is
@@ -422,8 +423,122 @@ pub fn show_home(ui: &AppWindow, app: &mut App) {
         .collect();
     ui.set_has_matches(app.store.recent_matches(1).is_ok_and(|r| !r.is_empty()));
     ui.set_recent(ModelRc::new(VecModel::from(rows)));
+    push_profile(ui, app);
     ui.set_screen(Screen::Home);
     voice::sync(ui, app);
+}
+
+/// The main profile's card, or the players to choose from when none is
+/// set (DESIGN.md "Home").
+fn push_profile(ui: &AppWindow, app: &App) {
+    let main = main_profile::main_profile(&app.store);
+    let humans: Vec<StatsPick> = app
+        .store
+        .players(false)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| p.kind == PlayerKind::Human)
+        .map(|p| StatsPick {
+            id: id_str(p.id),
+            name: ss(&p.name),
+            selected: Some(p.id) == main,
+            level: 0,
+        })
+        .collect();
+    ui.set_home_humans(ModelRc::new(VecModel::from(humans)));
+    let profile = main
+        .and_then(|id| app.store.player(id).ok().flatten())
+        .map(|p| {
+            let sum = main_profile::load_summary(&app.store, p.id, now());
+            HomeProfile {
+                has: true,
+                name: ss(&p.name),
+                average: ss(average_text(sum.recent_average)),
+                matches: sum.recent_matches as i32,
+                form: ModelRc::new(VecModel::from(sum.form)),
+                best_checkout: ss(sum
+                    .best_checkout
+                    .map_or_else(|| "—".to_owned(), |c| c.to_string())),
+                quick_level: i32::from(main_profile::quick_bot_level(sum.level_average)),
+            }
+        })
+        .unwrap_or_default();
+    ui.set_home_profile(profile);
+}
+
+/// Home's "Who are you?": makes `id` the main profile.
+pub fn home_set_profile(ui: &AppWindow, app: &mut App, id: &str) {
+    if let Some(id) = parse_id(id)
+        && let Err(e) = main_profile::set_main_profile(&app.store, id)
+    {
+        eprintln!("rusty-darts: could not save the main profile: {e:#}");
+    }
+    ui.set_home_message(SharedString::new());
+    push_profile(ui, app);
+}
+
+/// Home's "Who are you?": adds a player and makes them the main profile.
+pub fn home_create_profile(ui: &AppWindow, app: &mut App, name: &str) -> bool {
+    match create_player(ui, app, name) {
+        Ok(id) => {
+            home_set_profile(ui, app, &id.to_string());
+            true
+        }
+        Err(msg) => {
+            ui.set_home_message(msg);
+            false
+        }
+    }
+}
+
+/// Players: "Set as main profile".
+pub fn pl_set_main(ui: &AppWindow, app: &mut App, id: &str) {
+    if let Some(id) = parse_id(id)
+        && let Err(e) = main_profile::set_main_profile(&app.store, id)
+    {
+        ui.set_pl_message(store_message(ui, &e));
+    }
+    refresh_players(ui, app);
+}
+
+/// Home's quick game: 501 between the main profile and the bot nearest
+/// their average, in the last setup's format.
+pub fn quick_game(ui: &AppWindow, app: &mut App) {
+    let Some(main) = main_profile::main_profile(&app.store) else {
+        open_new_match(ui, app);
+        return;
+    };
+    let level = u8::try_from(ui.get_home_profile().quick_level)
+        .unwrap_or(main_profile::DEFAULT_QUICK_LEVEL);
+    let existing = app
+        .store
+        .players(false)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|p| p.kind == PlayerKind::Bot { level })
+        .map(|p| p.id);
+    let bot = match existing {
+        Some(id) => id,
+        None => match create_bot(ui, app, level) {
+            Ok(id) => id,
+            Err(msg) => {
+                ui.set_home_message(msg);
+                return;
+            }
+        },
+    };
+    let last = app.prefs.last_setup.clone().unwrap_or_default();
+    start_match(
+        ui,
+        app,
+        Setup {
+            players: vec![main, bot],
+            start: 501,
+            legs_to_win: last.legs_to_win,
+            sets_to_win: last.sets_to_win,
+            first_player: 0,
+        },
+    );
 }
 
 /// "Leg 2 · 141 – 256 · legs 1–0" for an unfinished match; "Jiří won" when
@@ -1890,6 +2005,7 @@ pub fn show_players(ui: &AppWindow, app: &mut App) {
 }
 
 pub fn refresh_players(ui: &AppWindow, app: &mut App) {
+    let main = main_profile::main_profile(&app.store);
     let rows: Vec<PlayerRow> = app
         .store
         .players(app.pl.show_archived)
@@ -1900,6 +2016,7 @@ pub fn refresh_players(ui: &AppWindow, app: &mut App) {
             id: id_str(p.id),
             name: ss(&p.name),
             archived: p.archived,
+            main: Some(p.id) == main,
         })
         .collect();
     ui.set_pl_rows(ModelRc::new(VecModel::from(rows)));
@@ -2009,6 +2126,16 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
     on!(ui, shared, on_go_home, |ui, app| show_home(&ui, app));
     on!(ui, shared, on_new_match, |ui, app| open_new_match(&ui, app));
     on!(ui, shared, on_play_again, |ui, app| play_again(&ui, app));
+    on!(ui, shared, on_quick_game, |ui, app| quick_game(&ui, app));
+    on!(ui, shared, on_home_set_profile, |ui, app, id| {
+        home_set_profile(&ui, app, &id)
+    });
+    on!(ui, shared, on_home_create_profile, |ui, app, name| {
+        home_create_profile(&ui, app, &name)
+    });
+    on!(ui, shared, on_pl_set_main, |ui, app, id| pl_set_main(
+        &ui, app, &id
+    ));
     on!(ui, shared, on_continue_match, |ui, app, id| continue_match(
         &ui, app, &id
     ));

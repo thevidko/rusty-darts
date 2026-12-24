@@ -26,6 +26,26 @@ export global Strings {
     public pure function legs-score(s: string) -> string { "legs " + s }
     public pure function sets-score(s: string) -> string { "sets " + s }
     public pure function last-played(date: string) -> string { date }
+    // Home: the main profile
+    out property <string> who-are-you: "Who are you?";
+    out property <string> who-hint: "Pick your player, and Home shows your average, form and best checkout.";
+    out property <string> who-new-hint: "Or add yourself:";
+    out property <string> your-name: "Your name";
+    out property <string> its-me: "That's me";
+    out property <string> profile-average: "3-dart average, last 30 days";
+    public pure function profile-matches(n: int) -> string {
+        n == 0 ? "No matches in the last 30 days" : n == 1 ? "1 match" : n + " matches"
+    }
+    out property <string> profile-form: "Form";
+    out property <string> profile-no-form: "No results yet";
+    out property <string> form-win: "W";
+    out property <string> form-loss: "L";
+    public pure function form-label(won: bool) -> string { won ? "won" : "lost" }
+    out property <string> profile-best-checkout: "Best checkout";
+    public pure function quick-game(level: int) -> string { "Quick game vs " + bot-name(level) }
+    out property <string> quick-game-hint: "501, against the bot nearest your average.";
+    out property <string> set-main: "Set as main profile";
+    out property <string> main-profile: "Main profile";
     out property <string> play-again: "Play again";
     out property <string> new-match: "New match";
     out property <string> recent-matches: "Recent matches";

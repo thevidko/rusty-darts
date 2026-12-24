@@ -118,6 +118,10 @@ fn histories(
 
 pub fn show_statistics(ui: &AppWindow, app: &mut App) {
     app.st.message = None;
+    // Opens on the main profile until another player is picked.
+    if app.st.player.is_none() {
+        app.st.player = crate::main_profile::main_profile(&app.store);
+    }
     refresh(ui, app);
     ui.set_screen(Screen::Statistics);
 }
