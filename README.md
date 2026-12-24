@@ -1,12 +1,11 @@
 # Rusty Darts
 
-A native Linux darts scorer. You throw at a real board and call your score
+A native darts scorer for Linux and Windows. You throw at a real board and call your score
 out loud in English; the app keeps score, reads it back and tracks
 statistics. Everything runs offline: microphone audio never leaves the
 machine and is only saved by the explicit sample recorder below.
 
-Status: Milestone 1, the voice test. See `AGENTS.md` for the brief and the
-milestones.
+See `AGENTS.md` for the brief and the milestones.
 
 ## Setup
 
@@ -154,6 +153,85 @@ Each file is trimmed to the speech (15 ms before, 60 ms after), normalised to
 the voice's native rate. To record your own voice, copy a pack, replace the
 WAVs and edit `pack.toml`.
 
+## Where things live
+
+| | Linux | Windows |
+|---|---|---|
+| User data (database, downloaded models, own voice packs) | `$XDG_DATA_HOME/rusty-darts` (usually `~/.local/share/rusty-darts`) | `%APPDATA%\rusty-darts` |
+| Downloaded models | `<user data>/models/` | same |
+| Unfinished downloads | `<user data>/downloads/` | same |
+| Bundled resources | `resources/` next to the `rusty-darts` binary | `resources\` in the install folder |
+
+`resources/` holds `models/` (the small English model), `voices/` (both
+caller packs) and `vosk/` (the Vosk library; on Windows `libvosk.dll` and its
+MinGW runtime DLLs). Speech models, voice packs and the Vosk library are each
+searched in this order, the first folder of a name winning:
+
+1. `RUSTY_DARTS_MODELS` / `RUSTY_DARTS_VOICES` (folders separated like `PATH`),
+2. the user data folder,
+3. the bundled resources,
+4. `./models` (development checkouts; models and the library only).
+
+`RUSTY_DARTS_DB` overrides the database file. The rules are in
+`crates/paths/src/lib.rs`.
+
+Larger speech models are optional downloads from inside the app
+(`crates/app/src/downloads.rs`): HTTPS from alphacephei.com, resumable,
+checked against a pinned SHA-256 and unpacked safely. Nothing else in the app
+uses the network, and the app works fully without them.
+
+## Building a release
+
+Everything a release needs:
+
+```sh
+cargo xtask fetch-models                  # libvosk (Linux or Windows build) + small model
+cargo xtask fetch-piper                   # once, Linux only: Piper for the voice packs
+cargo xtask voice-pack --shipped --out target/voices
+cargo xtask dist --voices target/voices --archive
+```
+
+`dist` builds `target/release/rusty-darts` and assembles
+`dist/rusty-darts-<version>-<os>-x86_64/` (binary, `resources/`, licences,
+README) and, with `--archive`, a `.tar.gz` of it. Without `--voices` it takes
+the packs from the user voices folder. It refuses an unverified model or an
+incomplete voice pack.
+
+The Windows installer is built from the dist folder with Inno Setup 6.6 or
+later (`packaging/windows/rusty-darts.iss`):
+
+```bat
+cargo xtask dist --voices target\voices
+ISCC /DAppVersion=0.1.0 /DDistDir=%CD%\dist\rusty-darts-0.1.0-windows-x86_64 /DOutputDir=%CD%\dist packaging\windows\rusty-darts.iss
+```
+
+It installs per user by default (no administrator rights; all users is an
+option on the first page), adds a Start menu entry and optionally a desktop
+icon, and on uninstall asks before deleting the user data (default: keep).
+On Windows, building needs Visual Studio's C++ tools; NASM is not needed
+(`.cargo/config.toml` uses aws-lc's prebuilt objects).
+
+### Releasing on GitHub
+
+1. Set the version in `Cargo.toml` (`[workspace.package]`), commit.
+2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
+3. The Release workflow builds the Linux tarball and the Windows installer
+   and attaches both, with `SHA256SUMS.txt`, to a **draft** release. Check it
+   and publish it by hand.
+
+The workflow can also be run by hand (Actions → Release); the files are then
+workflow artifacts, and a draft release only if "draft" is ticked. The voice
+packs are generated with Piper on the Linux runner (the pinned wheels are
+Linux-only), cached, and passed to the Windows job. If Piper generation ever
+breaks in CI, generate the packs locally, zip `target/voices`, and pass the
+folder to `cargo xtask dist --voices` on each platform.
+
+The builds are not code-signed, so Windows SmartScreen warns on first run
+("Windows protected your PC" → More info → Run anyway).
+
+`ci.yml` runs fmt, clippy and the tests on Linux and Windows for every push
+and pull request.
+
 ## Development
 
 ```sh
@@ -162,5 +240,7 @@ cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && ca
 
 ## License
 
-MIT OR Apache-2.0 for the code in this repository. Third-party models and
-libraries keep their own licenses; see `THIRD_PARTY.md`.
+The code is licensed under MIT OR Apache-2.0. The name "Rusty Darts", the
+logo and the artwork are not; see [LICENSE.md](LICENSE.md). Third-party
+models, voices, fonts and libraries keep their own licenses; see
+[THIRD_PARTY.md](THIRD_PARTY.md).
