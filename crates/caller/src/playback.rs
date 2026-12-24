@@ -28,6 +28,17 @@ impl Clip {
         Duration::from_secs_f64(frames as f64 / f64::from(self.sample_rate.max(1)))
     }
 
+    /// Silence of `length`, used for the pause between parts of a call.
+    pub fn silence(length: Duration) -> Clip {
+        const RATE: u32 = 22_050;
+        let frames = (length.as_secs_f64() * f64::from(RATE)).round() as usize;
+        Clip {
+            samples: vec![0.0; frames].into(),
+            sample_rate: RATE,
+            channels: 1,
+        }
+    }
+
     /// Reads a WAV file (8/16/24/32-bit integer or 32-bit float).
     pub fn load_wav(path: &Path) -> Result<Clip, String> {
         let reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
@@ -145,6 +156,7 @@ pub struct Caller {
 
 enum Msg {
     Say(Vec<Phrase>),
+    Pause(Duration),
     Stop,
     Volume(f32),
     Muted(bool),
@@ -227,6 +239,15 @@ impl Caller {
     pub fn say(&self, phrases: &[Phrase]) {
         if !phrases.is_empty() {
             self.send(Msg::Say(phrases.to_vec()));
+        }
+    }
+
+    /// Queues a pause after the phrases already queued, e.g. between the
+    /// score and "you require". Ignored when nothing is queued. The
+    /// self-hearing gate stays closed through it.
+    pub fn pause(&self, length: Duration) {
+        if !length.is_zero() {
+            self.send(Msg::Pause(length));
         }
     }
 
@@ -344,6 +365,13 @@ impl<O: Output> Worker<O> {
                     if !self.muted {
                         let pack = self.pack.clone();
                         self.play(&pack, &phrases);
+                    }
+                }
+                Msg::Pause(length) => {
+                    // Only between phrases: a pause with nothing before it
+                    // would hold the gate closed for no reason.
+                    if !self.muted && self.pending > 0 && self.output.is_some() {
+                        self.enqueue(Clip::silence(length));
                     }
                 }
                 Msg::Preview(id) => {
@@ -679,6 +707,25 @@ mod tests {
                 CallerEvent::Finished,
             ]
         );
+    }
+
+    #[test]
+    fn a_pause_sits_between_parts_and_needs_something_before_it() {
+        let tmp = TempDir::new("pause");
+        let fake = Fake::default();
+        let (_log, on_event) = events();
+        let caller = Caller::with_output(config(library(&tmp)), fake.factory(), on_event);
+        // Nothing queued yet: the pause is dropped.
+        caller.pause(Duration::from_millis(500));
+        caller.say(&[Phrase::Score(60)]);
+        caller.pause(Duration::from_millis(500));
+        caller.say(&[Phrase::Remaining(141)]);
+        wait_until("three clips", || fake.queued() == 3);
+        assert_eq!(first_sample(&fake.clip(0)), 60);
+        let gap = fake.clip(1);
+        assert!(gap.samples.iter().all(|&x| x == 0.0));
+        assert!((gap.duration().as_secs_f64() - 0.5).abs() < 0.001);
+        assert_eq!(first_sample(&fake.clip(2)), 141);
     }
 
     #[test]

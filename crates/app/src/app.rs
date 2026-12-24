@@ -1336,6 +1336,7 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
     let name = st.config().players[player].name.clone();
     let bot = matches!(st.config().players[player].kind, PlayerKind::Bot { .. });
     let left = st.remaining(player);
+    let next_left = st.current_player().map(|next| st.remaining(next));
     // A visit during an earlier visit's sequence: that one jumps to its
     // end (its words go, a won leg's rust lets go) and this one plays.
     ui.set_flash_player(-1);
@@ -1366,7 +1367,7 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
         (true, false, true) => Some(Won::Set),
         (true, false, false) => Some(Won::Leg),
     };
-    let say = [Say::Visit {
+    let mut say = vec![Say::Visit {
         points: points.unwrap_or(0),
         remaining: if leg_won { 0 } else { left },
         bust,
@@ -1374,6 +1375,11 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
         player: name.clone(),
         bot,
     }];
+    // "You require" is for the player who throws next, not the one who
+    // just threw.
+    if !leg_won && let Some(n) = next_left {
+        say.push(Say::Require(n));
+    }
     app.voice.announcer.announce(&say);
     if leg_won {
         let kind = if match_won {

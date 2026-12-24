@@ -110,7 +110,8 @@ fn score_phrase(points: u16) -> Phrase {
     }
 }
 
-fn wants_remaining(remaining: u16, mode: RemainingMode) -> bool {
+/// Whether "you require `remaining`" is called in `mode`.
+pub fn wants_remaining(remaining: u16, mode: RemainingMode) -> bool {
     match mode {
         RemainingMode::Always => (MIN_REMAINING..=MAX_REMAINING).contains(&remaining),
         RemainingMode::CheckoutOnly => is_checkout(remaining),

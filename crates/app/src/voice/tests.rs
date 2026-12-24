@@ -846,3 +846,66 @@ fn real_vosk_hears_a_recording_through_the_whole_pipeline() {
     }
     panic!("nothing heard");
 }
+
+/// Diagnostic: runs recordings named in `DARTS_WAVS` ("id:remaining,…")
+/// through the app's pipeline and prints what the app would do.
+#[test]
+#[ignore = "diagnostic; needs models/ and samples/oche-1"]
+fn real_vosk_diagnose_recordings() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let list = std::env::var("DARTS_WAVS").unwrap_or_default();
+    for item in list.split(',').filter(|s| !s.is_empty()) {
+        let (id, rem) = item.split_once(':').unwrap();
+        let remaining: u16 = rem.parse().unwrap();
+        let wav = root.join(format!("samples/oche-1/{id}.wav"));
+        let link = service::spawn(
+            super::vosk_loader_in(Some(vec![root.join("models")]), None),
+            Box::new(WavSource(wav)),
+            Arc::new(FakeGate::default()),
+            Start::default(),
+            Arc::new(|| {}),
+        );
+        let mut ctl = match link.events.recv_timeout(Duration::from_secs(30)).unwrap() {
+            Event::Ready {
+                book, thresholds, ..
+            } => VoiceCtl::new(book, thresholds),
+            e => panic!("{e:?}"),
+        };
+        let ctx = Context::Scoring { remaining, turn: 1 };
+        let (generation, phrases) = ctl.sync(ctx).unwrap();
+        link.send(Control::Grammar {
+            generation,
+            phrases,
+        });
+        link.send(Control::Listen(true));
+        let end = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < end {
+            if let Ok(Event::Heard {
+                generation,
+                recognition,
+                ..
+            }) = link.events.recv_timeout(Duration::from_millis(200))
+            {
+                let a = ctl.heard(generation, &recognition, ctx);
+                eprintln!(
+                    "{id} rem {remaining}: heard {:?} -> {a:?}",
+                    recognition.text
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_unsure_fifty_asks_fifteen_or_fifty() {
+    let mut g = Game::new(501);
+    let a = g.say("fifty", 0.6);
+    eprintln!("{a:?}");
+    assert_eq!(
+        a,
+        Action::Ask(Pending {
+            meaning: Utterance::Total(50),
+            either: Some((15, 50))
+        })
+    );
+}

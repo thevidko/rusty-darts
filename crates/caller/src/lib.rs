@@ -18,7 +18,7 @@ pub mod playback;
 mod rodio_out;
 pub mod text;
 
-pub use announce::{AnnounceSettings, RemainingMode, VisitOutcome, Win, announce};
+pub use announce::{AnnounceSettings, RemainingMode, VisitOutcome, Win, announce, wants_remaining};
 pub use gate::{DEFAULT_TAIL, SpeechGate};
 pub use pack::{DEFAULT_PACK_ID, Discovery, Library, PackInfo, PackManifest, Resolved, discover};
 pub use phrase::Phrase;

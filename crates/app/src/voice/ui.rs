@@ -151,6 +151,25 @@ fn event_in(ui: &AppWindow, shared: &Shared, app: &mut App, event: Event) {
         } => {
             let ctx = context(ui, app);
             let action = app.voice.ctl.heard(generation, &recognition, ctx);
+            if log_enabled() {
+                let words: Vec<String> = recognition
+                    .words
+                    .iter()
+                    .map(|w| format!("{}:{:.2}@{:.2}-{:.2}", w.word, w.confidence, w.start, w.end))
+                    .collect();
+                let alts: Vec<String> = recognition
+                    .alternatives
+                    .iter()
+                    .map(|a| format!("{:?}:{:.2}", a.text, a.score))
+                    .collect();
+                eprintln!(
+                    "rusty-darts voice: heard {:?} words [{}] alternatives [{}] latency {:?} ctx {ctx:?} -> {action:?}",
+                    recognition.text,
+                    words.join(" "),
+                    alts.join(" "),
+                    latency
+                );
+            }
             if let Action::Test {
                 heard,
                 confidence,
@@ -687,4 +706,11 @@ pub fn choose_model(ui: &AppWindow, shared: &Shared, id: &str) {
         start(ui, shared);
     }
     refresh_settings(ui, &shared.borrow());
+}
+
+/// `RUSTY_DARTS_VOICE_LOG=1` prints every recognition and what the app did
+/// with it to stderr, for diagnosing misheard calls. Nothing is saved.
+fn log_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("RUSTY_DARTS_VOICE_LOG").is_some_and(|v| v != "0"))
 }

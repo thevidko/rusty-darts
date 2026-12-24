@@ -34,7 +34,8 @@ pub enum Say {
         /// Points scored; 0 for a bust.
         points: u16,
         /// The player's remaining score after the visit (before it, for a
-        /// bust).
+        /// bust). Not called: "you require" is for the next player, see
+        /// [`Say::Require`].
         remaining: u16,
         bust: bool,
         won: Option<Won>,
@@ -45,6 +46,9 @@ pub enum Say {
     },
     /// "remaining": the player to throw has this many left.
     Remaining(u16),
+    /// After a visit, after a short pause: "you require N" for the player
+    /// who throws next, if the remaining setting wants it.
+    Require(u16),
     /// "Sixty?": the app is unsure and waits for yes or no.
     Ask(u16),
     /// "Fourteen or forty?"

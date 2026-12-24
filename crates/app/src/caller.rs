@@ -19,7 +19,7 @@ use darts_caller::pack::PackProblem;
 use darts_caller::phrase::{MAX_REMAINING, MAX_SCORE, MIN_REMAINING};
 use darts_caller::{
     AnnounceSettings, Caller, CallerConfig, CallerEvent, CallerStatus, DEFAULT_PACK_ID, Library,
-    Phrase, RemainingMode, SpeechGate, VisitOutcome, Win, announce,
+    Phrase, RemainingMode, SpeechGate, VisitOutcome, Win, announce, wants_remaining,
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -52,8 +52,19 @@ pub fn phrases(say: &Say, settings: &AnnounceSettings) -> Vec<Phrase> {
                 }),
                 bot,
             },
-            settings,
+            // "You require" is for the player who throws next (Say::Require).
+            &AnnounceSettings {
+                remaining: RemainingMode::Never,
+                ..*settings
+            },
         ),
+        Say::Require(n) => {
+            if wants_remaining(n, settings.remaining) {
+                vec![Phrase::Remaining(n)]
+            } else {
+                Vec::new()
+            }
+        }
         // Above 170 there is no call; the strip shows the number.
         Say::Remaining(n) if (MIN_REMAINING..=MAX_REMAINING).contains(&n) => {
             vec![Phrase::Remaining(n)]
@@ -93,16 +104,28 @@ pub struct Speaker {
     said: Rc<RefCell<Vec<String>>>,
 }
 
+/// The pause between a visit's call and "you require" for the next player.
+pub const REQUIRE_PAUSE: Duration = Duration::from_millis(700);
+
 impl Announcer for Speaker {
     fn announce(&self, says: &[Say]) {
         let settings = self.settings.get();
-        let list: Vec<Phrase> = says.iter().flat_map(|s| phrases(s, &settings)).collect();
-        if list.is_empty() {
+        // "You require" comes after a short pause, like a caller turning
+        // to the next player; the rest plays straight through.
+        let (require, rest): (Vec<&Say>, Vec<&Say>) =
+            says.iter().partition(|s| matches!(s, Say::Require(_)));
+        let first: Vec<Phrase> = rest.iter().flat_map(|s| phrases(s, &settings)).collect();
+        let then: Vec<Phrase> = require.iter().flat_map(|s| phrases(s, &settings)).collect();
+        if first.is_empty() && then.is_empty() {
             return;
         }
         self.said.borrow_mut().clear();
         self.caller.stop();
-        self.caller.say(&list);
+        self.caller.say(&first);
+        if !first.is_empty() {
+            self.caller.pause(REQUIRE_PAUSE);
+        }
+        self.caller.say(&then);
     }
 }
 
@@ -417,10 +440,12 @@ mod tests {
     #[test]
     fn visits_follow_the_announce_settings() {
         let s = AnnounceSettings::default();
-        assert_eq!(
-            phrases(&visit(60, 141), &s),
-            [Phrase::Score(60), Phrase::Remaining(141)]
-        );
+        // The visit itself never calls "you require": that is for the
+        // player who throws next.
+        assert_eq!(phrases(&visit(60, 141), &s), [Phrase::Score(60)]);
+        assert_eq!(phrases(&Say::Require(141), &s), [Phrase::Remaining(141)]);
+        assert!(phrases(&Say::Require(401), &s).is_empty(), "no checkout");
+        assert!(phrases(&Say::Require(169), &s).is_empty(), "no checkout");
         assert_eq!(phrases(&visit(100, 401), &s), [Phrase::Score(100)]);
         assert_eq!(phrases(&visit(180, 321), &s), [Phrase::TonEighty]);
         let bust = Say::Visit {
@@ -431,7 +456,7 @@ mod tests {
             player: "Jo".into(),
             bot: false,
         };
-        assert_eq!(phrases(&bust, &s), [Phrase::Bust, Phrase::Remaining(40)]);
+        assert_eq!(phrases(&bust, &s), [Phrase::Bust]);
         for (won, phrase) in [
             (Won::Leg, Phrase::LegWon),
             (Won::Set, Phrase::SetWon),
@@ -448,7 +473,12 @@ mod tests {
             assert_eq!(phrases(&v, &s), [phrase]);
         }
         let quiet = changed(s, AnnounceChange::Remaining(2));
-        assert_eq!(phrases(&visit(60, 141), &quiet), [Phrase::Score(60)]);
+        assert!(phrases(&Say::Require(141), &quiet).is_empty());
+        let always = changed(s, AnnounceChange::Remaining(0));
+        assert_eq!(
+            phrases(&Say::Require(169), &always),
+            [Phrase::Remaining(169)]
+        );
     }
 
     #[test]
@@ -466,7 +496,7 @@ mod tests {
             bot: true,
         };
         assert!(phrases(&bot, &s).is_empty());
-        assert_eq!(phrases(&visit(60, 141), &s).len(), 2, "humans still called");
+        assert_eq!(phrases(&visit(60, 141), &s).len(), 1, "humans still called");
     }
 
     #[test]
@@ -571,7 +601,8 @@ mod tests {
             settings: Rc::new(Cell::new(AnnounceSettings::default())),
             said: Rc::new(RefCell::new(vec!["old".into()])),
         };
-        speaker.announce(&[visit(60, 141)]);
+        // The next player's "you require" follows the call, after a pause.
+        speaker.announce(&[visit(60, 301), Say::Require(141)]);
         let mut texts = Vec::new();
         while let Ok(e) = rx.recv_timeout(Duration::from_secs(2)) {
             if let CallerEvent::Text(t) = e {
