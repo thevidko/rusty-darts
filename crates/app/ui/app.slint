@@ -6,7 +6,7 @@ import { Strings } from "strings.slint";
 import { GameScreen } from "game.slint";
 import {
     HomeScreen, NewMatchScreen, SummaryScreen, PlayersScreen, SettingsScreen,
-    StatisticsScreen, AboutDialog
+    StatisticsScreen
 } from "screens.slint";
 import {
     PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
@@ -37,7 +37,8 @@ export component AppWindow inherits Window {
 
     in-out property <Screen> screen: Screen.home;
     in property <string> version;
-    in-out property <bool> about-open;
+    // The open settings tab (kept while the app runs).
+    in-out property <int> settings-tab;
 
     // Theme: Rust reads the system scheme and decides.
     out property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;
@@ -369,7 +370,10 @@ export component AppWindow inherits Window {
         set-double-prompts(v) => { root.set-double-prompts(v); }
         bot-speed: root.bot-speed;
         set-bot-speed(i) => { root.set-bot-speed(i); }
-        open-about => { root.about-open = true; }
+        version: root.version;
+        game-style: root.game-style;
+        set-game-style(st) => { root.set-game-style(st); }
+        tab <=> root.settings-tab;
         init => { self.focus-primary(); }
     }
 
@@ -385,12 +389,6 @@ export component AppWindow inherits Window {
         export-csv => { root.st-export(); }
         back => { root.go-home(); }
         new-match => { root.new-match(); }
-        init => { self.focus-primary(); }
-    }
-
-    if root.about-open: AboutDialog {
-        version: root.version;
-        close => { root.about-open = false; }
         init => { self.focus-primary(); }
     }
 }

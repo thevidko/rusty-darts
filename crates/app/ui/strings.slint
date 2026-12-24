@@ -459,6 +459,31 @@ export global Strings {
     public pure function version(v: string) -> string { "Version " + v }
     out property <string> about-body: "A darts scoring app that works fully offline. Microphone audio never leaves this computer.";
     out property <string> about-fonts: "Sofia Sans and Sofia Sans Extra Condensed by Lettersoup, SIL Open Font License 1.1.";
+    out property <string> licences: "Licences";
+    // A short summary of THIRD_PARTY.md: [what, licence].
+    out property <[[string]]> licence-rows: [
+        ["Sofia Sans fonts, by Lettersoup", "SIL Open Font License 1.1"],
+        ["Slint UI toolkit", "Slint Royalty-free License"],
+        ["Vosk speech library and models, by Alpha Cephei", "Apache License 2.0"],
+        ["Caller voice Cori (Piper voice en_GB-cori)", "CC BY 4.0"],
+        ["Caller voice Northern English male (Piper)", "CC BY-SA 4.0"],
+        ["rodio audio playback", "MIT or Apache 2.0"],
+    ];
+    out property <string> licences-more: "Sources, versions and full terms are listed in THIRD_PARTY.md.";
+    out property <string> logo-note: "Logo, icon and bot badges: Rusty Darts.";
+
+    // Settings tabs
+    out property <[string]> settings-tabs: ["Game", "Voice", "Caller", "Appearance", "About"];
+    out property <string> tabs-hint: "← → switch tabs";
+    // Game screen styles (styles.slint), in the order of GameStyle.
+    out property <string> game-style: "Game screen style";
+    out property <string> game-style-hint: "How the players look during a match. Scores, sizes and motion stay the same.";
+    out property <[string]> style-names: ["Cards", "Scoreboard", "Rust (classic)"];
+    out property <[string]> style-hints: [
+        "Calm cards; the thrower's card has a rust frame and a tag.",
+        "A board of large numbers with a rust underline and this leg's visits.",
+        "Rust climbs each panel as its score falls.",
+    ];
 
     out property <[string]> months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

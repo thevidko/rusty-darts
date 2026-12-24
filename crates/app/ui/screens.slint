@@ -2,6 +2,7 @@
 
 import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { GameStyles } from "styles.slint";
 import { Strings } from "strings.slint";
 import {
     Button, ButtonKind, TextField, Toggle, Segmented, Stepper, Heading,
@@ -9,7 +10,8 @@ import {
 } from "widgets.slint";
 import {
     RecentRow, PickPlayer, BotPick, PlayerRow, SummaryPlayerData, SummaryLegData, StatChoice, StatKind,
-    MicData, MicKind, ChoiceItem, TestData, TestOutcome, StatsData, StatsPick, BoardCell, BoardLabel, ImportFile
+    MicData, MicKind, ChoiceItem, TestData, TestOutcome, StatsData, StatsPick, BoardCell, BoardLabel, ImportFile,
+    GameStyle
 } from "types.slint";
 
 // A centred content column that scrolls when the window is short.
@@ -986,6 +988,199 @@ component ChoiceRow inherits Rectangle {
     }
 }
 
+// Tabs along the top of a screen. One focus stop: ←/→ (or Home/End)
+// move between tabs, Tab moves on into the page. The first click works.
+component TabBar inherits Rectangle {
+    in property <[string]> tabs;
+    in-out property <int> current;
+    public function grab-focus() { fs.focus(); }
+    height: row.preferred-height + Theme.s4;
+    accessible-role: tab-list;
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.RightArrow {
+                root.current = Math.min(root.tabs.length - 1, root.current + 1);
+                return accept;
+            }
+            if event.text == Key.LeftArrow {
+                root.current = Math.max(0, root.current - 1);
+                return accept;
+            }
+            if event.text == Key.Home { root.current = 0; return accept; }
+            if event.text == Key.End { root.current = root.tabs.length - 1; return accept; }
+            reject
+        }
+    }
+    // The line under every tab; the current one is marked on it.
+    Rectangle { y: parent.height - 2px; height: 2px; background: Theme.plate; }
+    row := HorizontalLayout {
+        alignment: start;
+        spacing: Theme.s4;
+        for t[i] in root.tabs: Rectangle {
+            min-width: label.preferred-width + 2 * Theme.s20;
+            min-height: Theme.control-height;
+            accessible-role: tab;
+            accessible-label: t;
+            accessible-checked: i == root.current;
+            accessible-action-default => { root.current = i; }
+            border-radius: Theme.radius;
+            background: touch.has-hover && i != root.current ? Theme.text.with-alpha(0.06) : transparent;
+            FocusRing { shown: fs.has-focus && i == root.current; target-w: parent.width; target-h: parent.height; }
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { fs.focus(); root.current = i; }
+            }
+            label := Text {
+                text: t;
+                font-size: Theme.size-body;
+                font-weight: i == root.current ? Theme.semibold : Theme.regular;
+                color: i == root.current ? Theme.text : Theme.text-muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            // The current tab: a bar under it, not colour alone.
+            Rectangle {
+                y: parent.height + Theme.s4 - 4px;
+                height: 4px;
+                border-radius: 2px;
+                background: i == root.current ? Theme.accent : transparent;
+            }
+        }
+    }
+}
+
+// A miniature of the game screen in a style, two players, the left one
+// throwing: what the style looks like at a glance.
+component StylePreview inherits Rectangle {
+    in property <GameStyle> game-style;
+    property <length> g: GameStyles.gutter(game-style, 360px);
+    property <length> r: GameStyles.radius(game-style, 260px);
+    property <length> strip: self.height * 0.14;
+    property <length> body: self.height - strip;
+    property <length> aw: (self.width - 3 * g) * 0.66;
+    property <bool> classic: GameStyles.rust-level(game-style);
+    clip: true;
+    border-radius: Theme.radius;
+    background: GameStyles.backdrop(game-style);
+    for p[i] in 2: Rectangle {
+        x: i == 0 ? root.g : 2 * root.g + root.aw;
+        y: root.g;
+        width: i == 0 ? root.aw : root.width - 3 * root.g - root.aw;
+        height: root.body - 2 * root.g;
+        border-radius: root.r;
+        clip: true;
+        background: GameStyles.surface(root.game-style, i == 0 ? 1 : 0);
+        border-width: GameStyles.outlined(root.game-style) ? (i == 0 ? 2px : 1px) : 0;
+        border-color: i == 0 ? Theme.accent : Theme.card-line;
+        if root.classic: Rectangle {
+            y: parent.height * (i == 0 ? 0.42 : 0.62);
+            height: parent.height - self.y;
+            background: Theme.rust;
+        }
+        if root.classic && i == 0: Rectangle { y: 0; height: 3px; background: Theme.text; }
+        if GameStyles.band(root.game-style): Rectangle { y: 0; height: parent.height * 0.18; background: Theme.plate; }
+        if !root.classic && !GameStyles.outlined(root.game-style) && i == 0: Rectangle {
+            y: 0; height: 3px; background: Theme.accent;
+        }
+        if !root.classic && i == 0: Rectangle {
+            x: 5px;
+            y: parent.height * 0.045;
+            width: parent.width * 0.26;
+            height: parent.height * 0.1;
+            border-radius: GameStyles.tag-round(root.game-style) ? self.height / 2 : 2px;
+            background: Theme.accent;
+        }
+        Text {
+            text: i == 0 ? "121" : "256";
+            font-family: Theme.score-family;
+            font-weight: Theme.extrabold;
+            font-size: parent.height * (i == 0 ? 0.46 : 0.26);
+            color: Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if GameStyles.underline(root.game-style) && i == 0: Rectangle {
+            x: parent.width * 0.28;
+            y: parent.height * 0.73;
+            width: parent.width * 0.44;
+            height: 3px;
+            background: Theme.accent;
+        }
+    }
+    Rectangle { y: root.body; height: root.strip; background: Theme.plate; }
+}
+
+// One game screen style to pick: its miniature, name and line.
+component StyleChoice inherits Rectangle {
+    in property <GameStyle> game-style;
+    in property <string> title;
+    in property <string> hint;
+    in property <bool> selected;
+    callback picked();
+    horizontal-stretch: 1;
+    preferred-width: 1px;
+    min-height: box.preferred-height;
+    border-radius: Theme.radius + 2px;
+    background: selected ? Theme.plate : touch.has-hover ? Theme.plate.with-alpha(0.5) : transparent;
+    border-width: selected ? 2px : 1px;
+    border-color: selected ? Theme.verdigris : Theme.plate;
+    accessible-role: radio-button;
+    accessible-checked: selected;
+    accessible-label: title;
+    accessible-description: hint;
+    accessible-action-default => { root.picked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { fs.focus(); root.picked(); }
+    }
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.picked();
+                return accept;
+            }
+            reject
+        }
+    }
+    FocusRing { shown: fs.has-focus; target-w: parent.width; target-h: parent.height; }
+    box := VerticalLayout {
+        padding: Theme.s8;
+        spacing: Theme.s8;
+        StylePreview {
+            game-style: root.game-style;
+            height: self.width * 0.6;
+        }
+        HorizontalLayout {
+            spacing: Theme.s8;
+            // A radio mark: filled when chosen, so it is not colour alone.
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 9px;
+                border-width: 2px;
+                border-color: root.selected ? Theme.verdigris : Theme.text-muted;
+                if root.selected: Rectangle {
+                    width: 8px; height: 8px; x: 5px; y: 5px;
+                    border-radius: 4px;
+                    background: Theme.verdigris;
+                }
+            }
+            Text {
+                text: root.title;
+                font-size: Theme.size-body;
+                font-weight: Theme.semibold;
+                color: Theme.text;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+        Muted { text: root.hint; }
+    }
+}
+
 export component SettingsScreen inherits Page {
     in property <int> theme-mode;
     in property <bool> reduced-motion;
@@ -1034,14 +1229,14 @@ export component SettingsScreen inherits Page {
     callback set-double-prompts(bool);
     in property <int> bot-speed;
     callback set-bot-speed(int);
-    callback open-about();
+    in property <string> version;
+    in property <GameStyle> game-style;
+    callback set-game-style(GameStyle);
+    // The open tab: 0 game, 1 voice, 2 caller, 3 appearance, 4 about.
+    in-out property <int> tab;
     public function focus-primary() {
-        if root.focus-caller {
-            caller-mute.grab-focus();
-            root.scroll-to(caller-title.y - Theme.s32);
-        } else {
-            mute.grab-focus();
-        }
+        if root.focus-caller { root.tab = 2; }
+        tabs.grab-focus();
     }
     escape => { root.back(); }
 
@@ -1050,223 +1245,268 @@ export component SettingsScreen inherits Page {
         back-text: Strings.back;
         back => { root.back(); }
     }
-    SectionTitle { text: Strings.voice; }
-    // State, as in the strip: icon colour is never the only cue.
-    HorizontalLayout {
-        spacing: Theme.s12;
-        VerticalLayout {
-            alignment: center;
-            spacing: 2px;
-            horizontal-stretch: 1;
-            Body {
-                text: Strings.mic-word(root.mic.kind) + (root.mic.device != "" ? " · " + root.mic.device : "");
-                font-weight: Theme.semibold;
-                color: root.mic-error ? Theme.alarm : Theme.text;
-            }
-            if root.mic.kind != MicKind.listening && root.mic.kind != MicKind.caller: Muted {
-                text: Strings.mic-hint(root.mic.kind);
-            }
-            if root.mic.detail != "": Muted { text: root.mic.detail; }
-        }
-        if root.mic-error: VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 0;
-            Button {
-                text: Strings.try-again;
-                clicked => { root.voice-retry(); }
-            }
-        }
-    }
-    mute := Toggle {
-        label: Strings.mic-muted;
-        hint: Strings.mic-muted-hint;
-        checked: root.voice-muted;
-        on-text: Strings.on;
-        off-text: Strings.off;
-        toggled(v) => { root.set-voice-muted(v); }
-    }
-    // Live test: what is heard and what it would do in a match.
-    VerticalLayout {
-        spacing: Theme.s4;
-        Body { text: Strings.voice-test; font-weight: Theme.semibold; }
-        Muted { text: Strings.voice-test-hint; }
-        if root.voice-test.has: Body {
-            text: Strings.test-heard(root.voice-test.heard, root.voice-test.confidence) + "  " + Strings.test-latency(root.voice-test.latency-ms);
-        }
-        if root.voice-test.has: Muted { text: Strings.test-outcome(root.voice-test.outcome, root.voice-test.what); }
-    }
-    VerticalLayout {
-        spacing: Theme.s4;
-        Body { text: Strings.microphone; font-weight: Theme.semibold; }
-        if root.voice-devices.length <= 1 && root.voice-devices[0].detail == "": Muted { text: Strings.devices-loading; }
-        for d in root.voice-devices: ChoiceRow {
-            title: d.id == "" ? Strings.system-default(d.detail) : d.title;
-            detail: d.missing ? Strings.not-connected : "";
-            selected: d.selected;
-            picked => { root.choose-device(d.id); }
-        }
-    }
-    VerticalLayout {
-        spacing: Theme.s4;
-        Body { text: Strings.speech-model; font-weight: Theme.semibold; }
-        Muted { text: Strings.speech-model-hint; }
-        if root.voice-models.length == 0: Body { text: Strings.no-models; }
-        for m in root.voice-models: ChoiceRow {
-            title: m.title;
-            detail: m.measured ? Strings.model-stats(m.correct, m.wrong, m.asked, m.p95) : Strings.not-measured;
-            badge: m.active ? Strings.in-use : "";
-            selected: m.selected;
-            picked => { root.choose-model(m.id); }
-        }
-        if root.voice-vocab-known: Muted {
-            text: root.voice-missing == "" ? Strings.vocab-ok : Strings.vocab-missing(root.voice-missing);
-            color: root.voice-missing == "" ? Theme.text-muted : Theme.alarm;
-        }
-        if root.voice-vocab-known && root.voice-fallbacks != "": Muted { text: Strings.vocab-fallbacks(root.voice-fallbacks); }
+    tabs := TabBar {
+        tabs: Strings.settings-tabs;
+        current <=> root.tab;
     }
 
-    caller-title := SectionTitle { text: Strings.caller; }
-    VerticalLayout {
-        spacing: Theme.s4;
-        Body { text: Strings.caller-voice; font-weight: Theme.semibold; }
-        if root.caller-packs.length == 0: Body { text: Strings.no-packs; }
-        for p in root.caller-packs: HorizontalLayout {
-            spacing: Theme.s12;
-            ChoiceRow {
-                title: p.title;
-                detail: Strings.pack-detail(p.detail, p.license, p.missing-count);
-                selected: p.selected;
-                picked => { root.choose-pack(p.id); }
+    if root.tab == 0: VerticalLayout {
+        spacing: Theme.s20;
+        Toggle {
+            label: Strings.double-prompts;
+            hint: Strings.double-prompts-hint;
+            checked: root.double-prompts;
+            on-text: Strings.on;
+            off-text: Strings.off;
+            toggled(v) => { root.set-double-prompts(v); }
+        }
+        HorizontalLayout {
+            spacing: Theme.s20;
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Body { text: Strings.bot-speed; }
+                Muted { text: Strings.bot-speed-hint; wrap: word-wrap; }
             }
             VerticalLayout {
                 alignment: center;
                 horizontal-stretch: 0;
-                Button {
-                    text: Strings.play-sample;
-                    clicked => { root.preview-pack(p.id); }
+                Segmented {
+                    options: Strings.bot-speed-options;
+                    current: root.bot-speed;
+                    chosen(i) => { root.set-bot-speed(i); }
                 }
             }
         }
-        if root.caller-error != "": Muted { text: Strings.caller-failed(root.caller-error); color: Theme.alarm; }
-        if root.caller-unreadable != "": Muted { text: Strings.packs-unreadable(root.caller-unreadable); color: Theme.alarm; }
-    }
-    HorizontalLayout {
-        spacing: Theme.s20;
-        Body { text: Strings.caller-volume; vertical-alignment: center; horizontal-stretch: 1; }
-        Segmented {
-            options: Strings.volume-options;
-            current: root.caller-volume;
-            chosen(i) => { root.set-caller-volume(i); }
+        VerticalLayout {
+            spacing: Theme.s4;
+            Body { text: Strings.panel-stats; font-weight: Theme.semibold; }
+            Muted { text: Strings.panel-stats-hint; }
+        }
+        VerticalLayout {
+            spacing: Theme.s4;
+            for c in root.stat-choices: Toggle {
+                label: Strings.stat-name(c.kind);
+                checked: c.on;
+                on-text: Strings.on;
+                off-text: Strings.off;
+                toggled(v) => { root.set-stat(c.kind, v); }
+            }
         }
     }
-    caller-mute := Toggle {
-        label: Strings.caller-mute;
-        hint: Strings.caller-mute-hint;
-        checked: root.caller-muted;
-        on-text: Strings.on;
-        off-text: Strings.off;
-        toggled(v) => { root.set-caller-muted(v); }
-    }
-    VerticalLayout {
-        spacing: Theme.s4;
-        Body { text: Strings.announce; font-weight: Theme.semibold; }
+
+    if root.tab == 1: VerticalLayout {
+        spacing: Theme.s20;
+        // State, as in the strip: icon colour is never the only cue.
+        HorizontalLayout {
+            spacing: Theme.s12;
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Body {
+                    text: Strings.mic-word(root.mic.kind) + (root.mic.device != "" ? " · " + root.mic.device : "");
+                    font-weight: Theme.semibold;
+                    color: root.mic-error ? Theme.alarm : Theme.text;
+                }
+                if root.mic.kind != MicKind.listening && root.mic.kind != MicKind.caller: Muted {
+                    text: Strings.mic-hint(root.mic.kind);
+                }
+                if root.mic.detail != "": Muted { text: root.mic.detail; }
+            }
+            if root.mic-error: VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                Button {
+                    text: Strings.try-again;
+                    clicked => { root.voice-retry(); }
+                }
+            }
+        }
         Toggle {
-            label: Strings.announce-scores;
-            checked: root.say-scores;
+            label: Strings.mic-muted;
+            hint: Strings.mic-muted-hint;
+            checked: root.voice-muted;
             on-text: Strings.on;
             off-text: Strings.off;
-            toggled(v) => { root.set-say-scores(v); }
+            toggled(v) => { root.set-voice-muted(v); }
+        }
+        // Live test: what is heard and what it would do in a match.
+        VerticalLayout {
+            spacing: Theme.s4;
+            Body { text: Strings.voice-test; font-weight: Theme.semibold; }
+            Muted { text: Strings.voice-test-hint; }
+            if root.voice-test.has: Body {
+                text: Strings.test-heard(root.voice-test.heard, root.voice-test.confidence) + "  " + Strings.test-latency(root.voice-test.latency-ms);
+            }
+            if root.voice-test.has: Muted { text: Strings.test-outcome(root.voice-test.outcome, root.voice-test.what); }
+        }
+        VerticalLayout {
+            spacing: Theme.s4;
+            Body { text: Strings.microphone; font-weight: Theme.semibold; }
+            if root.voice-devices.length <= 1 && root.voice-devices[0].detail == "": Muted { text: Strings.devices-loading; }
+            for d in root.voice-devices: ChoiceRow {
+                title: d.id == "" ? Strings.system-default(d.detail) : d.title;
+                detail: d.missing ? Strings.not-connected : "";
+                selected: d.selected;
+                picked => { root.choose-device(d.id); }
+            }
+        }
+        VerticalLayout {
+            spacing: Theme.s4;
+            Body { text: Strings.speech-model; font-weight: Theme.semibold; }
+            Muted { text: Strings.speech-model-hint; }
+            if root.voice-models.length == 0: Body { text: Strings.no-models; }
+            for m in root.voice-models: ChoiceRow {
+                title: m.title;
+                detail: m.measured ? Strings.model-stats(m.correct, m.wrong, m.asked, m.p95) : Strings.not-measured;
+                badge: m.active ? Strings.in-use : "";
+                selected: m.selected;
+                picked => { root.choose-model(m.id); }
+            }
+            if root.voice-vocab-known: Muted {
+                text: root.voice-missing == "" ? Strings.vocab-ok : Strings.vocab-missing(root.voice-missing);
+                color: root.voice-missing == "" ? Theme.text-muted : Theme.alarm;
+            }
+            if root.voice-vocab-known && root.voice-fallbacks != "": Muted { text: Strings.vocab-fallbacks(root.voice-fallbacks); }
+        }
+    }
+
+    if root.tab == 2: VerticalLayout {
+        spacing: Theme.s20;
+        VerticalLayout {
+            spacing: Theme.s4;
+            Body { text: Strings.caller-voice; font-weight: Theme.semibold; }
+            if root.caller-packs.length == 0: Body { text: Strings.no-packs; }
+            for p in root.caller-packs: HorizontalLayout {
+                spacing: Theme.s12;
+                ChoiceRow {
+                    title: p.title;
+                    detail: Strings.pack-detail(p.detail, p.license, p.missing-count);
+                    selected: p.selected;
+                    picked => { root.choose-pack(p.id); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 0;
+                    Button {
+                        text: Strings.play-sample;
+                        clicked => { root.preview-pack(p.id); }
+                    }
+                }
+            }
+            if root.caller-error != "": Muted { text: Strings.caller-failed(root.caller-error); color: Theme.alarm; }
+            if root.caller-unreadable != "": Muted { text: Strings.packs-unreadable(root.caller-unreadable); color: Theme.alarm; }
         }
         HorizontalLayout {
             spacing: Theme.s20;
-            Body { text: Strings.announce-remaining; vertical-alignment: center; horizontal-stretch: 1; }
+            Body { text: Strings.caller-volume; vertical-alignment: center; horizontal-stretch: 1; }
             Segmented {
-                options: Strings.remaining-options;
-                current: root.say-remaining;
-                chosen(i) => { root.set-say-remaining(i); }
+                options: Strings.volume-options;
+                current: root.caller-volume;
+                chosen(i) => { root.set-caller-volume(i); }
             }
         }
         Toggle {
-            label: Strings.announce-busts;
-            checked: root.say-busts;
+            label: Strings.caller-mute;
+            hint: Strings.caller-mute-hint;
+            checked: root.caller-muted;
             on-text: Strings.on;
             off-text: Strings.off;
-            toggled(v) => { root.set-say-busts(v); }
-        }
-        Toggle {
-            label: Strings.announce-bots;
-            checked: root.say-bots;
-            on-text: Strings.on;
-            off-text: Strings.off;
-            toggled(v) => { root.set-say-bots(v); }
-        }
-    }
-    SectionTitle { text: Strings.game; }
-    Toggle {
-        label: Strings.double-prompts;
-        hint: Strings.double-prompts-hint;
-        checked: root.double-prompts;
-        on-text: Strings.on;
-        off-text: Strings.off;
-        toggled(v) => { root.set-double-prompts(v); }
-    }
-    HorizontalLayout {
-        spacing: Theme.s20;
-        VerticalLayout {
-            alignment: center;
-            spacing: 2px;
-            horizontal-stretch: 1;
-            Body { text: Strings.bot-speed; }
-            Muted { text: Strings.bot-speed-hint; wrap: word-wrap; }
+            toggled(v) => { root.set-caller-muted(v); }
         }
         VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 0;
-            Segmented {
-                options: Strings.bot-speed-options;
-                current: root.bot-speed;
-                chosen(i) => { root.set-bot-speed(i); }
+            spacing: Theme.s4;
+            Body { text: Strings.announce; font-weight: Theme.semibold; }
+            Toggle {
+                label: Strings.announce-scores;
+                checked: root.say-scores;
+                on-text: Strings.on;
+                off-text: Strings.off;
+                toggled(v) => { root.set-say-scores(v); }
+            }
+            HorizontalLayout {
+                spacing: Theme.s20;
+                Body { text: Strings.announce-remaining; vertical-alignment: center; horizontal-stretch: 1; }
+                Segmented {
+                    options: Strings.remaining-options;
+                    current: root.say-remaining;
+                    chosen(i) => { root.set-say-remaining(i); }
+                }
+            }
+            Toggle {
+                label: Strings.announce-busts;
+                checked: root.say-busts;
+                on-text: Strings.on;
+                off-text: Strings.off;
+                toggled(v) => { root.set-say-busts(v); }
+            }
+            Toggle {
+                label: Strings.announce-bots;
+                checked: root.say-bots;
+                on-text: Strings.on;
+                off-text: Strings.off;
+                toggled(v) => { root.set-say-bots(v); }
             }
         }
     }
-    VerticalLayout {
-        spacing: Theme.s4;
-        Body { text: Strings.panel-stats; font-weight: Theme.semibold; }
-        Muted { text: Strings.panel-stats-hint; }
-    }
-    VerticalLayout {
-        spacing: Theme.s4;
-        for c in root.stat-choices: Toggle {
-            label: Strings.stat-name(c.kind);
-            checked: c.on;
+
+    if root.tab == 3: VerticalLayout {
+        spacing: Theme.s20;
+        HorizontalLayout {
+            spacing: Theme.s20;
+            Body { text: Strings.theme; vertical-alignment: center; horizontal-stretch: 1; }
+            ThemeChoice {
+                current: root.theme-mode;
+                chosen(i) => { root.set-theme(i); }
+            }
+        }
+        VerticalLayout {
+            spacing: Theme.s4;
+            Body { text: Strings.game-style; font-weight: Theme.semibold; }
+            Muted { text: Strings.game-style-hint; }
+        }
+        HorizontalLayout {
+            spacing: Theme.s12;
+            for st[i] in [GameStyle.cards, GameStyle.scoreboard, GameStyle.rust]: StyleChoice {
+                game-style: st;
+                title: Strings.style-names[i];
+                hint: Strings.style-hints[i];
+                selected: root.game-style == st;
+                picked => { root.set-game-style(st); }
+            }
+        }
+        Toggle {
+            label: Strings.reduced-motion;
+            hint: Strings.reduced-motion-hint;
+            checked: root.reduced-motion;
             on-text: Strings.on;
             off-text: Strings.off;
-            toggled(v) => { root.set-stat(c.kind, v); }
+            toggled(v) => { root.set-reduced-motion(v); }
         }
     }
-    SectionTitle { text: Strings.appearance; }
-    HorizontalLayout {
-        spacing: Theme.s20;
-        Body { text: Strings.theme; vertical-alignment: center; horizontal-stretch: 1; }
-        theme := ThemeChoice {
-            current: root.theme-mode;
-            chosen(i) => { root.set-theme(i); }
+
+    if root.tab == 4: VerticalLayout {
+        spacing: Theme.s12;
+        HorizontalLayout {
+            alignment: start;
+            Wordmark { height: 96px; width: 220px; }
         }
-    }
-    Toggle {
-        label: Strings.reduced-motion;
-        hint: Strings.reduced-motion-hint;
-        checked: root.reduced-motion;
-        on-text: Strings.on;
-        off-text: Strings.off;
-        toggled(v) => { root.set-reduced-motion(v); }
-    }
-    HorizontalLayout {
-        alignment: start;
-        Button {
-            text: Strings.about;
-            kind: ButtonKind.quiet;
-            clicked => { root.open-about(); }
+        Muted { text: Strings.version(root.version); }
+        Body { text: Strings.about-body; }
+        SectionTitle { text: Strings.licences; }
+        for row in Strings.licence-rows: HorizontalLayout {
+            spacing: Theme.s12;
+            Body { text: row[0]; horizontal-stretch: 1; }
+            Muted { text: row[1]; horizontal-alignment: right; horizontal-stretch: 0; wrap: no-wrap; vertical-alignment: center; }
+        }
+        Muted { text: Strings.logo-note; }
+        Muted { text: Strings.licences-more; }
+        // Required by the Slint Royalty-free license.
+        HorizontalLayout {
+            alignment: start;
+            AboutSlint { width: 360px; height: 150px; }
         }
     }
 }
@@ -1777,47 +2017,5 @@ export component StatisticsScreen inherits Page {
         font-size: Theme.size-body;
         color: root.data.export-error ? Theme.alarm : Theme.text;
         wrap: word-wrap;
-    }
-}
-
-export component AboutDialog inherits Rectangle {
-    in property <string> version;
-    callback close();
-    public function focus-primary() { close-button.grab-focus(); }
-    background: Theme.scrim;
-    TouchArea { clicked => { root.close(); } }
-    FocusScope {
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                root.close();
-                return accept;
-            }
-            reject
-        }
-        Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: Math.min(parent.width - 2 * Theme.s20, 560px);
-            height: Math.min(parent.height - 2 * Theme.s20, box.preferred-height);
-            background: Theme.plate;
-            TouchArea { }
-            box := VerticalLayout {
-                padding: Theme.s32;
-                spacing: Theme.s12;
-                Heading { text: Strings.about-title; }
-                Muted { text: Strings.version(root.version); }
-                Body { text: Strings.about-body; }
-                Muted { text: Strings.about-fonts; }
-                AboutSlint { min-height: 160px; }
-                HorizontalLayout {
-                    alignment: start;
-                    close-button := Button {
-                        text: Strings.close;
-                        kind: ButtonKind.primary;
-                        clicked => { root.close(); }
-                    }
-                }
-            }
-        }
     }
 }

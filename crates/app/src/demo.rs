@@ -47,6 +47,7 @@ pub const SCREENS: &[&str] = &[
     "summary",
     "players",
     "settings",
+    "settings-appearance",
     "statistics",
     "statistics-empty",
     "statistics-none",
@@ -606,6 +607,10 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
             app::refresh_players(ui, &mut a);
         }
         "settings" => ui.set_screen(Screen::Settings),
+        "settings-appearance" => {
+            ui.set_settings_tab(3);
+            ui.set_screen(Screen::Settings);
+        }
         "statistics"
         | "statistics-checkout"
         | "statistics-long-name"
@@ -690,7 +695,7 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
         }
         "about" => {
             ui.set_screen(Screen::Settings);
-            ui.set_about_open(true);
+            ui.set_settings_tab(4);
         }
         "heard" => {
             start(ui, shared, duo, 501, 3, TWO_FIFTY);
@@ -759,6 +764,7 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
                     latency_ms: Some(640),
                 });
             }
+            ui.set_settings_tab(1);
             ui.set_screen(Screen::Settings);
             voice_ui::refresh_settings(ui, &a);
             voice_ui::push_mic(ui, &a);
