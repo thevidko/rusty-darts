@@ -5,7 +5,7 @@ import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 import {
     Button, ButtonKind, TextField, Toggle, Segmented, Stepper, Heading,
-    SectionTitle, Body, Muted, ScreenHeader, FocusRing
+    SectionTitle, Body, Muted, ScreenHeader, FocusRing, BotBadge, Wordmark
 } from "widgets.slint";
 import {
     RecentRow, PickPlayer, BotPick, PlayerRow, SummaryPlayerData, SummaryLegData, StatChoice, StatKind,
@@ -243,7 +243,7 @@ export component HomeScreen inherits Page {
 component BotChip inherits Rectangle {
     in property <BotPick> bot;
     callback toggled();
-    min-height: Theme.control-height + Theme.s12;
+    min-height: Theme.badge-size + Theme.s20;
     border-radius: Theme.radius;
     background: root.bot.order > 0 ? Theme.plate : transparent;
     border-width: root.bot.order > 0 ? 0 : 1px;
@@ -287,6 +287,10 @@ component BotChip inherits Rectangle {
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
+        }
+        BotBadge {
+            level: root.bot.level;
+            y: (parent.height - self.height) / 2;
         }
         VerticalLayout {
             alignment: center;
@@ -1303,7 +1307,7 @@ component Figure inherits VerticalLayout {
 component PickRow inherits Flickable {
     in property <[StatsPick]> picks;
     callback pick(string);
-    height: Theme.control-height + 2 * Theme.focus-width + 2 * Theme.focus-gap;
+    height: row.preferred-height;
     content-width: Math.max(self.width, row.preferred-width);
     row := HorizontalLayout {
         spacing: Theme.s8;
@@ -1311,6 +1315,7 @@ component PickRow inherits Flickable {
         padding: Theme.focus-width + Theme.focus-gap;
         for p in root.picks: Button {
             text: p.name;
+            badge: p.level;
             selected: p.selected;
             max-width: 260px;
             accessible-checked: p.selected;

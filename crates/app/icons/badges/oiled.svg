@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Oiled">
+  <rect width="512" height="512" rx="24" fill="#25404A"/>
+  <g transform="translate(250 262) rotate(45) scale(.95)">
+    <g fill="#EFE6D8"><path d="M0 -196L70 -244V-128L12 -72H-12L-70 -128V-244Z"/><path d="M-10 -78H10V-8H-10Z"/><path d="M-16 -16H16L27 6V102L11 134H-11L-27 102V6Z"/><path d="M-8 130H8L0 264Z"/></g>
+    <clipPath id="oiled-dart"><path d="M0 -196L70 -244V-128L12 -72H-12L-70 -128V-244Z"/><path d="M-10 -78H10V-8H-10Z"/><path d="M-16 -16H16L27 6V102L11 134H-11L-27 102V6Z"/><path d="M-8 130H8L0 264Z"/></clipPath>
+    <path fill="#E8834A" clip-path="url(#oiled-dart)" d="M-160 150A16 16 0 0 1 -134 145A17 17 0 0 0 -106 153A13 13 0 0 1 -84 149A17 17 0 0 0 -56 150A10 10 0 0 1 -39 154A12 12 0 0 0 -19 153A15 15 0 0 1 6 149A16 16 0 0 0 32 154A14 14 0 0 1 56 146A10 10 0 0 0 72 153A12 12 0 0 1 92 145A13 13 0 0 0 113 145A10 10 0 0 1 130 152A17 17 0 0 0 158 155A1 1 0 0 1 160 154V300H-160Z"/>
+    <g fill="none" stroke="#25404A" stroke-width="7"><path d="M0 -190V-78"/><path d="M-27 30H27M-27 54H27M-27 78H27"/></g>
+    <g fill="#25404A"></g>
+  </g>
+  <path fill="#EFE6D8" d="M150 92C150 92 104 150 104 180A46 46 0 0 0 196 180C196 150 150 92 150 92Z"/><path fill="none" stroke="#25404A" stroke-width="9" stroke-linecap="round" d="M126 182A24 24 0 0 0 148 206"/>
+</svg>

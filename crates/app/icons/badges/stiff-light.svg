@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Stiff">
+  <rect width="512" height="512" rx="24" fill="#C9D3D2"/>
+  <g transform="translate(250 262) rotate(45) scale(.95)">
+    <g fill="#14252A"><path d="M0 -196L70 -244V-196L46 -178L70 -160V-128L12 -72H-12L-70 -128V-244Z" transform="rotate(-11 0 -10)"/><path d="M-10 -78H10V-8H-10Z" transform="rotate(-11 0 -10)"/><path d="M-16 -16H16L27 6V102L11 134H-11L-27 102V6Z"/><path d="M-8 130H8L0 264Z"/></g>
+    <clipPath id="stiff-dart"><path d="M0 -196L70 -244V-196L46 -178L70 -160V-128L12 -72H-12L-70 -128V-244Z" transform="rotate(-11 0 -10)"/><path d="M-10 -78H10V-8H-10Z" transform="rotate(-11 0 -10)"/><path d="M-16 -16H16L27 6V102L11 134H-11L-27 102V6Z"/><path d="M-8 130H8L0 264Z"/></clipPath>
+    <path fill="#A8431D" clip-path="url(#stiff-dart)" d="M-160 -40A14 14 0 0 1 -136 -38A10 10 0 0 0 -120 -38A17 17 0 0 1 -92 -44A14 14 0 0 0 -69 -42A16 16 0 0 1 -43 -37A17 17 0 0 0 -15 -40A10 10 0 0 1 1 -38A11 11 0 0 0 19 -36A13 13 0 0 1 41 -35A17 17 0 0 0 70 -42A14 14 0 0 1 93 -37A11 11 0 0 0 112 -45A14 14 0 0 1 136 -45A14 14 0 0 0 159 -43A1 1 0 0 1 160 -38V300H-160Z"/>
+    <g fill="none" stroke="#C9D3D2" stroke-width="7"><path d="M0 -190V-78" transform="rotate(-11 0 -10)"/><path d="M-27 30H27M-27 54H27M-27 78H27"/></g>
+    <g fill="#C9D3D2"><circle cx="-8" cy="14" r="5"/><circle cx="12" cy="96" r="6"/></g>
+  </g>
+</svg>

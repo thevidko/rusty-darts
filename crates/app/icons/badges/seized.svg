@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Seized">
+  <rect width="512" height="512" rx="24" fill="#25404A"/>
+  <g transform="translate(250 262) rotate(45) scale(.95)">
+    <g fill="#EFE6D8"><path d="M0 -196L34 -219L26 -190L50 -176L40 -150L70 -128L12 -72H-12L-70 -128V-168L-44 -184L-70 -206V-244Z" transform="rotate(-26 0 -10)"/><path d="M-10 -78H10V-8H-10Z" transform="rotate(-26 0 -10)"/><path d="M-16 -16H16L27 6V102L11 134H-11L-27 102V6Z"/><path d="M-8 130H8L10 196L-26 236L-6 190Z"/></g>
+    <clipPath id="seized-dart"><path d="M0 -196L34 -219L26 -190L50 -176L40 -150L70 -128L12 -72H-12L-70 -128V-168L-44 -184L-70 -206V-244Z" transform="rotate(-26 0 -10)"/><path d="M-10 -78H10V-8H-10Z" transform="rotate(-26 0 -10)"/><path d="M-16 -16H16L27 6V102L11 134H-11L-27 102V6Z"/><path d="M-8 130H8L10 196L-26 236L-6 190Z"/></clipPath>
+    <path fill="#E8834A" clip-path="url(#seized-dart)" d="M-160 -400A17 17 0 0 1 -132 -395A13 13 0 0 0 -111 -402A16 16 0 0 1 -84 -396A17 17 0 0 0 -55 -395A11 11 0 0 1 -37 -403A10 10 0 0 0 -21 -401A10 10 0 0 1 -5 -404A11 11 0 0 0 13 -402A10 10 0 0 1 30 -400A14 14 0 0 0 54 -400A13 13 0 0 1 75 -395A14 14 0 0 0 99 -403A13 13 0 0 1 120 -400A15 15 0 0 0 145 -399A9 9 0 0 1 160 -402V300H-160Z"/>
+    <g fill="none" stroke="#25404A" stroke-width="7"><path d="M0 -190V-78" transform="rotate(-26 0 -10)"/><path d="M-27 30H27M-27 54H27M-27 78H27"/></g>
+    <g fill="#25404A"><circle cx="-30" cy="-150" r="8"/><circle cx="28" cy="-118" r="6"/><circle cx="8" cy="12" r="6"/><circle cx="-12" cy="92" r="7"/><circle cx="14" cy="112" r="4"/></g>
+  </g>
+</svg>

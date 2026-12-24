@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Honed">
+  <rect width="512" height="512" rx="24" fill="#C9D3D2"/>
+  <g transform="translate(250 262) rotate(45) scale(.95)">
+    <g fill="#14252A"><path d="M0 -196L70 -244V-128L12 -72H-12L-70 -128V-244Z"/><path d="M-10 -78H10V-8H-10Z"/><path d="M-16 -16H16L27 6V102L11 134H-11L-27 102V6Z"/><path d="M-8 130H8L0 264Z"/></g>
+    <g fill="none" stroke="#C9D3D2" stroke-width="7"><path d="M0 -190V-78"/><path d="M-27 30H27M-27 54H27M-27 78H27"/></g>
+    <g fill="#C9D3D2"></g>
+  </g>
+  <path fill="none" stroke="#14252A" stroke-width="12" stroke-linecap="round" d="M52 372L30 350M126 484L104 462M34 432H22M76 478V490"/>
+</svg>

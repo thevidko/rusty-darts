@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Loose">
+  <rect width="512" height="512" rx="24" fill="#C9D3D2"/>
+  <g transform="translate(250 262) rotate(45) scale(.95)">
+    <g fill="#14252A"><path d="M0 -196L70 -244V-128L12 -72H-12L-70 -128V-244Z" transform="translate(12 -30) rotate(13 0 -72)"/><path d="M-10 -78H10V-8H-10Z"/><path d="M-16 -16H16L27 6V102L11 134H-11L-27 102V6Z"/><path d="M-8 130H8L0 264Z"/></g>
+    <clipPath id="loose-dart"><path d="M0 -196L70 -244V-128L12 -72H-12L-70 -128V-244Z" transform="translate(12 -30) rotate(13 0 -72)"/><path d="M-10 -78H10V-8H-10Z"/><path d="M-16 -16H16L27 6V102L11 134H-11L-27 102V6Z"/><path d="M-8 130H8L0 264Z"/></clipPath>
+    <path fill="#A8431D" clip-path="url(#loose-dart)" d="M-160 46A16 16 0 0 1 -133 48A13 13 0 0 0 -111 49A18 18 0 0 1 -81 51A13 13 0 0 0 -59 47A16 16 0 0 1 -32 42A10 10 0 0 0 -16 45A15 15 0 0 1 9 46A14 14 0 0 0 33 45A17 17 0 0 1 62 46A16 16 0 0 0 89 50A13 13 0 0 1 111 45A18 18 0 0 0 141 47A10 10 0 0 1 158 47A1 1 0 0 0 160 49V300H-160Z"/>
+    <g fill="none" stroke="#C9D3D2" stroke-width="7"><path d="M0 -190V-78" transform="translate(12 -30) rotate(13 0 -72)"/><path d="M-27 30H27M-27 54H27M-27 78H27"/></g>
+    <g fill="#C9D3D2"></g>
+  </g>
+</svg>

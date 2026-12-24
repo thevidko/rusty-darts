@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Mirror">
+  <rect width="512" height="512" rx="24" fill="#25404A"/>
+  <g transform="translate(250 262) rotate(45) scale(.95)">
+    <g fill="#EFE6D8"><path d="M0 -196L70 -244V-128L12 -72H-12L-70 -128V-244Z"/><path d="M-10 -78H10V-8H-10Z"/><path d="M-16 -16H16L27 6V102L11 134H-11L-27 102V6Z"/><path d="M-8 130H8L0 264Z"/></g>
+    <g fill="none" stroke="#25404A" stroke-width="7"><path d="M0 -190V-78"/><path d="M-27 30H27M-27 54H27M-27 78H27"/></g>
+    <g fill="#25404A"></g>
+  </g>
+  <path fill="#EFE6D8" d="M130 64L143 117L196 130L143 143L130 196L117 143L64 130L117 117ZM224 56L229 77L250 82L229 87L224 108L219 87L198 82L219 77ZM410 336L419 371L454 380L419 389L410 424L401 389L366 380L401 371Z"/>
+</svg>

@@ -20,17 +20,52 @@ export component FocusRing inherits Rectangle {
     background: transparent;
 }
 
+// A bot level's badge (assets/rusty-darts-bot-badges.zip), drawn for the
+// current theme: the light files are the same art recoloured to the light
+// tokens. Shown at 40 px or larger, never on the game screen.
+export component BotBadge inherits Image {
+    in property <int> level;
+    width: Theme.badge-size;
+    height: self.width;
+    image-fit: contain;
+    accessible-role: none;
+    source: Theme.dark
+        ? (level <= 30 ? @image-url("../icons/badges/seized.svg")
+            : level <= 45 ? @image-url("../icons/badges/stiff.svg")
+            : level <= 60 ? @image-url("../icons/badges/loose.svg")
+            : level <= 75 ? @image-url("../icons/badges/oiled.svg")
+            : level <= 90 ? @image-url("../icons/badges/honed.svg")
+            : @image-url("../icons/badges/mirror.svg"))
+        : (level <= 30 ? @image-url("../icons/badges/seized-light.svg")
+            : level <= 45 ? @image-url("../icons/badges/stiff-light.svg")
+            : level <= 60 ? @image-url("../icons/badges/loose-light.svg")
+            : level <= 75 ? @image-url("../icons/badges/oiled-light.svg")
+            : level <= 90 ? @image-url("../icons/badges/honed-light.svg")
+            : @image-url("../icons/badges/mirror-light.svg"));
+}
+
+// The wordmark logo for the current theme.
+export component Wordmark inherits Image {
+    image-fit: contain;
+    accessible-role: image;
+    accessible-label: "Rusty Darts";
+    source: Theme.dark ? @image-url("../icons/wordmark-dark.svg") : @image-url("../icons/wordmark-light.svg");
+}
+
 export component Button inherits Rectangle {
     in property <string> text;
     in property <ButtonKind> kind: ButtonKind.secondary;
     in property <bool> enabled: true;
     in property <length> font-size: Theme.size-body;
     in property <bool> selected: false;
+    // A bot level: its badge leads the label.
+    in property <int> badge: 0;
     out property <bool> has-focus: fs.has-focus;
     callback clicked();
 
-    min-height: Theme.control-height;
-    min-width: label.preferred-width + 2 * Theme.s20;
+    property <length> lead: badge > 0 ? Theme.badge-size + Theme.s8 : 0;
+    min-height: badge > 0 ? Theme.badge-size + Theme.s8 : Theme.control-height;
+    min-width: label.preferred-width + 2 * Theme.s20 + lead;
     horizontal-stretch: 0;
     border-radius: Theme.radius;
     background: kind == ButtonKind.primary ? Theme.text
@@ -70,6 +105,13 @@ export component Button inherits Rectangle {
         background: touch.has-hover && root.enabled ? Theme.text.with-alpha(0.08) : transparent;
     }
 
+    if root.badge > 0: BotBadge {
+        x: Theme.s4;
+        y: (parent.height - self.height) / 2;
+        width: Theme.badge-size;
+        level: root.badge;
+    }
+
     label := Text {
         text: root.text;
         font-size: root.font-size;
@@ -80,8 +122,8 @@ export component Button inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
-        x: Theme.s12;
-        width: parent.width - 2 * Theme.s12;
+        x: Theme.s12 + root.lead;
+        width: parent.width - 2 * Theme.s12 - root.lead;
     }
 }
 

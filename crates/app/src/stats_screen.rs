@@ -43,8 +43,9 @@ fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
 
 /// Players with at least one counting match, humans and bots apart.
 struct Pickable {
-    humans: Vec<(PlayerId, String)>,
-    bots: Vec<(PlayerId, String)>,
+    /// (id, name, bot level or 0)
+    humans: Vec<(PlayerId, String, u8)>,
+    bots: Vec<(PlayerId, String, u8)>,
 }
 
 fn pickable(app: &App) -> Pickable {
@@ -53,14 +54,14 @@ fn pickable(app: &App) -> Pickable {
     for p in app.store.players(true).unwrap_or_default() {
         match p.kind {
             // Archived humans stay pickable: their statistics stay.
-            PlayerKind::Human => humans.push((p.id, p.name)),
-            PlayerKind::Bot { .. } => {
+            PlayerKind::Human => humans.push((p.id, p.name, 0)),
+            PlayerKind::Bot { level } => {
                 let played = app
                     .store
                     .matches_for_player(p.id)
                     .is_ok_and(|m| !m.is_empty());
                 if played {
-                    bots.push((p.id, p.name));
+                    bots.push((p.id, p.name, level));
                 }
             }
         }
@@ -133,13 +134,14 @@ pub fn refresh(ui: &AppWindow, app: &mut App) {
         app.st.player = all.first().copied();
     }
     let selected = app.st.player;
-    let pick_model = |list: &[(PlayerId, String)]| {
+    let pick_model = |list: &[(PlayerId, String, u8)]| {
         model(
             list.iter()
-                .map(|(id, name)| StatsPick {
+                .map(|(id, name, level)| StatsPick {
                     id: ss(id.to_string()),
                     name: ss(name),
                     selected: Some(*id) == selected,
+                    level: i32::from(*level),
                 })
                 .collect(),
         )

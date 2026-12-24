@@ -316,6 +316,8 @@ export struct StatsPick {
     id: string,
     name: string,
     selected: bool,
+    // A bot's level, for its badge; 0 for a human.
+    level: int,
 }
 
 // A match on the progress chart: 0..1 across and down the plot.
