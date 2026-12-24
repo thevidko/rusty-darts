@@ -1,2 +1,9 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+[env]
+# rustls uses aws-lc-rs, whose Windows x86_64 build needs NASM. Use the
+# assembly objects shipped in the aws-lc-sys crate instead, so a plain
+# Visual Studio install (and the GitHub Windows runner) is enough.
+# Ignored on other targets.
+AWS_LC_SYS_PREBUILT_NASM = "1"

@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 darts-core.workspace = true
 darts-paths.workspace = true
+darts-download.workspace = true
 darts-bot.workspace = true
 darts-storage.workspace = true
 darts-voice.workspace = true

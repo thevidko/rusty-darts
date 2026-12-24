@@ -5,6 +5,7 @@ mod bots;
 mod caller;
 mod demo;
 mod demo_history;
+mod downloads;
 mod export;
 mod headless;
 mod input;
