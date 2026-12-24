@@ -225,6 +225,26 @@ The final number is always readable within the animation time; the counting neve
 - **Actions:** one large primary “Play again” with the last setup (“New match” when there is none), “New match”, and with a main profile “Quick game vs Loose · 60” with the bot's badge: 501 against the bot level nearest the profile's average (the last 30 days, else all time; Stiff · 45 without an average; a tie goes to the weaker bot), in the last setup's legs and sets. The last setup's line is below.
 - **Unfinished matches** as before: each row shows the game and players (“501 · Jiří vs Honza”), where it stands (“Leg 2 · 141 – 256 · legs 1–0”) and when it was last played, with “Continue” and a quiet “Discard”. Discard asks in the row (“End this match? It stays in your history as stopped.” with “End match” and “Keep”) and then ends the match as stopped; nothing is deleted. More than three rows scroll inside the list. With none, the list and its title are not shown. Keyboard focus starts on the first “Continue”, else on the primary action.
 - **Recent matches**, finished ones, newest first.
+- **Update notice** (only on Home, never during a match): one slim outlined card under the profile card, see “Updates”.
+
+**Updates.** The check itself is in `AGENTS.md`. What the user sees:
+
+- **Available:** “Version 0.2.0 is available” with “Updates come from the project's GitHub releases.” and Update, What's new, Later. “Later” hides that version for 7 days (and for the rest of the run).
+- **Update** downloads with a thin progress bar (`text` on `plate`) and “17.3 of 41.8 MB”, with Cancel; then “Checking the download's signature”. When the app cannot install it itself (a read-only folder, a portable copy, no signed file), Update opens the release page in the browser and the card says why.
+- **Ready:** “Version 0.2.0 is ready”, “Rusty Darts closes and opens again in the new version.” and “Restart to update”.
+- **Failed:** the card's outline and title turn `alarm` (“The update did not work” and the reason), with Try again, Release page and Later. A failed *check* shows only in Settings.
+- **What's new:** the release notes as plain text (headings without `#`, bullets as “•”, no link targets) in a square dialog over Home; Esc, Close or a click outside closes it.
+
+**First-run setup.** Full window, one step per page: the wordmark, “Step 2 of 6 · Game screen” over six short bars (the current one `accent`, done ones `text-muted`), “Skip setup” on the right; Back and a primary Next at the bottom. Enter is Next, Esc is Back. Every choice is saved at once; skipping keeps the defaults.
+
+1. **Welcome:** the app icon, “Welcome to Rusty Darts”, one sentence, a name field (Next makes it the main profile) and the existing human players as buttons (picking one sets it and moves on).
+2. **Game screen:** the three style choices with the Appearance miniatures (Cards preselected) and the theme.
+3. **Speech model:** a table of name and “best for” line, size, right, wrong, asks back and reaction time (p95), from the same measurements as Settings › Voice. Bundled models say “Included”; others have Download (progress, Cancel, resume) and, when a download stops, “Download stopped” in `alarm` with the reason and Try again. The user can go on while it runs; a finished download becomes the model in use.
+4. **Caller:** the installed voices with Play sample, and the volume.
+5. **Microphone:** the device list as in Settings › Voice, a level meter in `verdigris`, and “Stand at the line and say “sixty””: what was heard and its confidence; success is a `verdigris` outline and “✓ That works.”, anything else (or 10 s of nothing) “Not quite.” with three tips. “Use keyboard only” mutes the microphone. Without a microphone: “No microphone found” and the user goes on.
+6. **Done:** what was chosen, “Start playing” (Home) and the quick game.
+
+It opens by itself only on a first start: no main profile and the setting `wizard.done` never written. Opening writes `false`, so a quit part-way shows it again; finishing or skipping writes `true`. Settings › About has “Run setup again”.
 
 **Statistics** opens on the main profile until another player is picked.
 
@@ -249,7 +269,7 @@ As built: below the human players and “Add player”, “Bots” with “Add a
 As built, top to bottom:
 
 - **Player:** a row of humans (archived ones included: their statistics stay), the chosen one in `verdigris`; long names elide at 260 px and the row scrolls sideways. Bots that have played follow in their own row labelled “Bots”, so their numbers never mix with a human's.
-- **Filters:** period (7 days, 30 days, 90 days, year, all time; default 30 days), game (any, 301, 501, 701) and opponents (anyone, humans, bots, alone). One row from 1100 px; below that the period gets its own row. A match counts once it is closed or won; one still being played does not.
+- **Filters:** period (7 days, 30 days, 90 days, year, all time; default 30 days), game (any, 301, 501, 701) and opponents (anyone, humans, bots, alone). One row of compact buttons from 1100 px; below that the period gets its own row. A match counts once it is closed or won; one still being played does not.
 - **Headline:** the 3-dart average at 96 px in the score face, “3-dart average” and the number of matches beside it, then the change in words against the period of the same length just before (“Up 2.4 on the previous 30 days”, “Down …”, “The same as …”, or “Nothing to compare with in the period before.”).
 - **Chart:** a switch for average, first 9 and checkout %. One `text-muted` dot per match, oldest left, evenly spaced; a 3 px `text` line for the last five matches together (from summed raw totals), labelled at its end with its value. Guides at round values, the first and last dates below. With fewer than two matches with a value: a plate with “One match so far. Play another to see a trend.” (or, for checkout %, how to turn on double tracking). Where checkout % is unknown for a stretch the line breaks.
 - **Figures:** four equal columns of value (28 px, 20 px under 1000 px) over label: first 9, checkout % (with “from 8 of 10 legs” when not every leg is known, “Turn on double tracking to see this.” when none is, “No dart at a double yet.”), matches won (“53% (42/79)”, with “8 stopped”), legs won. Then **Scoring** (180s, 140+, 100+, 60+), **Legs and finishing** (highest checkout, 100+ checkouts, best leg, darts per leg; busts, breaks, checkout chances taken), **Personal bests** (best match average, best leg, highest checkout, most 180s in a match, each with its date, or “Not yet”). Counts always stand beside percentages; unknown is “—”.
@@ -267,7 +287,7 @@ Bots that have played are listed on Statistics with their badge (40 px). Badges 
 
 - **Game:** darts-at-double questions, bot throwing speed, figures under each score.
 - **Appearance:** theme (system, dark, light), game screen style (three choices, each with a miniature, its name and one line), reduced motion.
-- **About:** the wordmark, version, a line on privacy, a licence summary of `THIRD_PARTY.md` (fonts, Slint, Vosk, the caller voices, rodio), who made the logo and badges, and `AboutSlint` as the Slint Royalty-free license requires. It replaces the old About dialog.
+- **About:** the wordmark, version, a line on privacy, **Updates** (“Check for updates automatically”, “Check for updates” and a status line: checking, up to date, version available, or the failure in `alarm`), **First-run setup** with “Run setup again”, a licence summary of `THIRD_PARTY.md` (fonts, Slint, Vosk, the caller voices, rodio), who made the logo and badges, and `AboutSlint` as the Slint Royalty-free license requires. It replaces the old About dialog.
 
 - **Voice:** the microphone state as in the strip, with the device in use, the technical reason after an error and “Try again”. “Mute the microphone”. A live **Test**: say a score or command and see “Heard “ton forty” (confidence 93%) after 640 ms” and what it would do in a match; nothing is recorded. **Microphone:** “System default (…)” first, then real input devices (ALSA plugin entries such as rate converters, JACK, OSS, up/downmix and the null device are left out); a chosen device that is not connected stays listed as “not connected”. **Speech model:** every model found, each with its measured results on the user's own recordings (“88.3% of totals right · 1.6% recorded wrongly · asks back 7.8% · reacts within 0.9 s”), or “Not measured. Asks back more often to be safe.”; the running one says “In use”. Below, whether the model knows every word the app listens for, or which words are missing and what is said instead.
 - **Caller:** **Voice:** every installed voice pack (found in the user's voices folder each time Settings opens, so a new pack appears without a restart), each with its name, description and license, “N recordings missing; the default voice fills in” for an incomplete pack, and its own “Play sample” (plays even when the caller is muted). A chosen pack that is no longer installed shows the default (Cori, British English) as chosen. Below the list, in `alarm`: “The caller cannot play sound (…). Calls are shown as text.” and “Voices that could not be read: …”. **Volume** 25 / 50 / 75 / 100% (default 75%). “Mute the caller”. **What the caller says:** scores, remaining score (always / when a checkout exists (default) / never), busts and won legs, bot visits.
@@ -321,6 +341,7 @@ Run the app and take screenshots in dark and light mode of:
 - one, three and eight players,
 - each game screen style (Cards, Scoreboard, Rust (classic)),
 - home with and without a main profile, and empty; every settings tab,
+- the update notice in each state, and every step of the first-run setup,
 - 800 × 600, half a 1440p screen, portrait and full-screen 4K,
 - a 25-character player name with Czech diacritics,
 - empty statistics and statistics with 100 matches.
