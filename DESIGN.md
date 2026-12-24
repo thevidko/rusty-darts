@@ -199,7 +199,7 @@ Bots are named by condition, with their average always visible:
 |---|---|---|---|---|---|---|
 | Name | Seized | Stiff | Loose | Oiled | Honed | Mirror |
 
-**Match summary.** The winner and result, then a player comparison: average, first 9, checkout %, highest checkout, 180s. Below it, a leg-by-leg chart. Actions: “Play again” and “Done”.
+**Match summary.** The winner and result, then a player comparison: legs, average, first 9, checkout %, highest checkout, 180s, 140+, 100+ and best leg, players as columns with numbers right-aligned. Below it, a leg-by-leg chart: per leg the number, the winner, the winner's darts and the checkout, then one row per player with a bar for their leg average, measured against the best leg average of the match, and the number at its end. The leg winner's bar is `text`, the others `text-muted`. Actions: “Play again” and “Done”.
 
 **Statistics.** Start with one answer: is the user improving? Show the 3-dart average over time as a large line chart, with the change against the previous period in words. Then checkout %, scoring bands and personal bests. Filters stay on one row.
 

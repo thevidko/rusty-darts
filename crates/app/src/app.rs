@@ -1590,6 +1590,9 @@ pub fn show_summary(ui: &AppWindow, app: &mut App) {
             checkout: ss(&p.checkout),
             highest: ss(&p.highest_checkout),
             s180: p.scores_180 as i32,
+            s140: p.scores_140 as i32,
+            s100: p.scores_100 as i32,
+            best_leg: ss(&p.best_leg),
         })
         .collect();
     let legs: Vec<SummaryLegData> = v
@@ -1602,6 +1605,13 @@ pub fn show_summary(ui: &AppWindow, app: &mut App) {
             darts: l.winner_darts.unwrap_or(0) as i32,
             checkout: l.checkout.map_or(0, i32::from),
             averages: ss(l.averages.join(" · ")),
+            leg_averages: strings_model(l.averages.clone()),
+            bars: ModelRc::new(VecModel::from(
+                l.bars
+                    .iter()
+                    .map(|b| f32::from(*b) / 1000.0)
+                    .collect::<Vec<f32>>(),
+            )),
         })
         .collect();
     ui.set_sum_players(ModelRc::new(VecModel::from(players)));

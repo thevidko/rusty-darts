@@ -271,6 +271,10 @@ pub struct SummaryPlayer {
     pub checkout: String,
     pub highest_checkout: String,
     pub scores_180: u32,
+    pub scores_140: u32,
+    pub scores_100: u32,
+    /// Fewest darts in a won leg, or "—".
+    pub best_leg: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -283,6 +287,9 @@ pub struct SummaryLeg {
     pub winner_darts: Option<u32>,
     /// Average per player, in player order.
     pub averages: Vec<String>,
+    /// Per player, the leg average as a share of the best leg average in
+    /// the match, in thousandths (0 when unknown): the length of its bar.
+    pub bars: Vec<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -322,11 +329,19 @@ pub fn summary_view(state: &MatchState) -> SummaryView {
                     .highest_checkout
                     .map_or_else(|| "—".to_owned(), |c| c.to_string()),
                 scores_180: t.scores_180,
+                scores_140: t.scores_140_plus,
+                scores_100: t.scores_100_plus,
+                best_leg: t.best_leg.map_or_else(|| "—".to_owned(), |b| b.to_string()),
             }
         })
         .collect();
     let ended_early = state.closed() == Some(MatchEnd::Abandoned);
     let unfinished = state.current_leg().number;
+    let best_leg_avg = summary
+        .legs
+        .iter()
+        .flat_map(|l| l.players.iter().filter_map(|p| p.average()))
+        .fold(0.0_f64, f64::max);
     // Won legs; after an early end, also the leg it stopped in, if any
     // visit was thrown in it.
     let legs = summary
@@ -342,6 +357,14 @@ pub fn summary_view(state: &MatchState) -> SummaryView {
                 .players
                 .iter()
                 .map(|p| average_text(p.average()))
+                .collect(),
+            bars: l
+                .players
+                .iter()
+                .map(|p| match p.average() {
+                    Some(a) if best_leg_avg > 0.0 => (a / best_leg_avg * 1000.0).round() as u16,
+                    _ => 0,
+                })
                 .collect(),
         })
         .collect();
@@ -533,6 +556,17 @@ mod tests {
         assert_eq!(v.legs[1].number, 2);
         assert_eq!(v.legs[1].winner, None);
         assert_eq!(v.legs[1].averages, vec!["45.0", "100.0"]);
+        // Bars against the best leg average, P1's 129.0 in leg 1: leg 1
+        // 1000 and 60 / 129 = 0.465; leg 2 45 / 129 = 0.349, 100 / 129 =
+        // 0.775.
+        assert_eq!(v.legs[0].bars, vec![1000, 465]);
+        assert_eq!(v.legs[1].bars, vec![349, 775]);
+        // P1: no 140+ or 100+ visit (the 180 has its own band); best leg 7
+        // darts. P2: the 100. P2 has not won a leg.
+        assert_eq!((v.players[0].scores_140, v.players[0].scores_100), (0, 0));
+        assert_eq!(v.players[1].scores_100, 1);
+        assert_eq!(v.players[0].best_leg, "7");
+        assert_eq!(v.players[1].best_leg, "—");
     }
 
     #[test]

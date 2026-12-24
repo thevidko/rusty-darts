@@ -489,6 +489,9 @@ export component SummaryScreen inherits Page {
             { label: Strings.stat-checkout, k: 3 },
             { label: Strings.stat-highest-checkout, k: 4 },
             { label: Strings.stat-180s, k: 5 },
+            { label: Strings.band-140, k: 6 },
+            { label: Strings.band-100, k: 7 },
+            { label: Strings.best-leg, k: 8 },
         ]: HorizontalLayout {
             spacing: Theme.s12;
             Text {
@@ -503,7 +506,10 @@ export component SummaryScreen inherits Page {
                     : row.k == 2 ? p.first9
                     : row.k == 3 ? p.checkout
                     : row.k == 4 ? p.highest
-                    : "" + p.s180;
+                    : row.k == 5 ? "" + p.s180
+                    : row.k == 6 ? "" + p.s140
+                    : row.k == 7 ? "" + p.s100
+                    : p.best-leg;
                 font-size: Theme.size-body;
                 font-weight: p.won ? Theme.semibold : Theme.regular;
                 color: Theme.text;
@@ -515,44 +521,73 @@ export component SummaryScreen inherits Page {
     }
 
     SectionTitle { text: Strings.leg-by-leg; }
-    for l in root.legs: HorizontalLayout {
-        spacing: Theme.s12;
-        Text {
-            width: 80px;
-            text: Strings.leg-n(l.number);
-            font-size: Theme.size-body;
-            color: Theme.text-muted;
+    // Leg by leg: who won it, how, and every player's average as a bar
+    // against the best leg average of the match.
+    for l in root.legs: VerticalLayout {
+        spacing: Theme.s4;
+        padding-bottom: Theme.s8;
+        HorizontalLayout {
+            spacing: Theme.s12;
+            Text {
+                width: 80px;
+                text: Strings.leg-n(l.number);
+                font-size: Theme.size-body;
+                color: Theme.text-muted;
+            }
+            Text {
+                text: l.finished ? l.winner : Strings.leg-not-finished;
+                font-size: Theme.size-body;
+                font-weight: l.finished ? Theme.semibold : Theme.regular;
+                color: l.finished ? Theme.text : Theme.text-muted;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: l.finished ? Strings.darts-n(l.darts) : "";
+                font-size: Theme.size-body;
+                color: Theme.text;
+                horizontal-alignment: right;
+                width: 90px;
+            }
+            Text {
+                text: l.checkout > 0 ? Strings.checkout-n(l.checkout) : "";
+                font-size: Theme.size-body;
+                color: Theme.text;
+                horizontal-alignment: right;
+                width: 130px;
+            }
         }
-        Text {
-            text: l.finished ? l.winner : Strings.leg-not-finished;
-            font-size: Theme.size-body;
-            font-weight: l.finished ? Theme.semibold : Theme.regular;
-            color: l.finished ? Theme.text : Theme.text-muted;
-            overflow: elide;
-            horizontal-stretch: 1;
-        }
-        Text {
-            text: l.finished ? Strings.darts-n(l.darts) : "";
-            font-size: Theme.size-body;
-            color: Theme.text;
-            horizontal-alignment: right;
-            width: 90px;
-        }
-        Text {
-            text: l.checkout > 0 ? Strings.checkout-n(l.checkout) : "";
-            font-size: Theme.size-body;
-            color: Theme.text;
-            horizontal-alignment: right;
-            width: 130px;
-        }
-        Text {
-            text: l.averages;
-            font-size: Theme.size-small;
-            color: Theme.text-muted;
-            horizontal-alignment: right;
-            vertical-alignment: center;
-            width: 200px;
-            overflow: elide;
+        for bar[i] in l.bars: HorizontalLayout {
+            spacing: Theme.s12;
+            padding-left: 80px + Theme.s12;
+            height: 18px;
+            Text {
+                width: 140px;
+                text: root.players[i].name;
+                font-size: Theme.size-small;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                Rectangle {
+                    x: 0;
+                    y: (parent.height - self.height) / 2;
+                    width: parent.width * bar;
+                    height: 8px;
+                    border-radius: 2px;
+                    background: l.finished && l.winner == root.players[i].name ? Theme.text : Theme.text-muted;
+                }
+            }
+            Text {
+                width: 56px;
+                text: l.leg-averages[i];
+                font-size: Theme.size-small;
+                color: Theme.text;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
         }
     }
     HorizontalLayout {

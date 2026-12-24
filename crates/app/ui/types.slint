@@ -271,6 +271,9 @@ export struct SummaryPlayerData {
     checkout: string,
     highest: string,
     s180: int,
+    s140: int,
+    s100: int,
+    best-leg: string,
 }
 
 export struct SummaryLegData {
@@ -281,6 +284,10 @@ export struct SummaryLegData {
     darts: int,
     checkout: int,
     averages: string,
+    // Per player: the leg average and its bar (share of the best leg
+    // average in the match, 0..1).
+    leg-averages: [string],
+    bars: [float],
 }
 
 export enum Screen { home, new-match, game, summary, players, settings, statistics }
