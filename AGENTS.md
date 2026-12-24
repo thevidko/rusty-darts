@@ -31,6 +31,14 @@ Do not use Tauri, Electron or any other webview. WebKitGTK has known problems on
 
 The app must work fully offline. Microphone audio never leaves the machine and is not saved unless the user explicitly turns on sample recording.
 
+Approved network features (decided with the user; nothing else may use the network):
+
+- **Optional downloads** of larger speech models, verified by SHA-256. The small model and the voice packs are bundled, so the app works offline right after install.
+- **Updates from GitHub Releases.** At startup, at most once every 24 hours and in the background, the app asks for the latest release. It sends no user data and fails silently when offline. Settings has "Check for updates" and an on/off switch. A notice appears only on the home screen: Update, What's new, Later ("Later" hides that version for 7 days). Every update file is verified with a minisign signature against a public key embedded in the app; the signed trusted comment must name the expected version, and an older version is never installed. HTTPS only. The private signing key never goes into the repository or CI; the maintainer signs locally (RELEASING.md).
+  - Windows: download the Inno Setup installer and its `.minisig` with progress, verify, run it silently, exit, and start the new version afterwards. Every release keeps the same AppId.
+  - Linux: download the release archive and its `.minisig`, verify, replace the installed folder only when it is writable by the user (otherwise show a link to the release), and restart.
+  - Back up the SQLite database before running migrations.
+
 Keep speech models out of git. A script downloads them and checks their SHA-256. Record the source and license of every model and voice in `THIRD_PARTY.md`.
 
 ## Structure
@@ -42,6 +50,9 @@ crates/
   voice/    microphone, recognition, text to commands
   caller/   voice packs and playback
   storage/  SQLite
+  paths/    user data, bundled resources and search order
+  download/ resumable, hash-checked downloads
+  update/   update check, signature verification and install
   app/      Slint UI and wiring
   server/   online milestone only
 xtask/      model download, voice generation, recognition evaluation
