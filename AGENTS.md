@@ -12,6 +12,7 @@ Target machine: Arch Linux, Hyprland (Wayland), NVIDIA RTX 4060 Ti, PipeWire.
 - Code, commits, UI and voice are in English. Keep UI strings and voice phrases in one place each, so another language can be added later.
 - Before finishing a milestone, this must pass:
   `cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`
+- Work and commit on the `develop` branch. `master` holds only released versions and is moved only by `scripts/release.sh` (RELEASING.md).
 - Ask before changing the stack, adding a network dependency or breaking the data format.
 - Report anything you could not verify (microphone, audio, visuals) as unverified.
 

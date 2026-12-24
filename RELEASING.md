@@ -51,7 +51,48 @@ from `cargo install rsign2` also works: pass `--tool rsign`.
    work for public releases. While the repository is private, the check gets
    "404" and the app quietly treats it as "up to date".
 
-## Every release
+## Branches
+
+- **develop**: all work. CI runs on every push.
+- **master**: only released versions. It moves only by fast-forward to a
+  release commit, and only through `scripts/release.sh`. Never commit to it
+  directly.
+
+## Every release: one command
+
+```sh
+git switch develop
+scripts/release.sh 0.2.0
+```
+
+The script does everything in the steps below, in order, and stops at the
+first problem:
+
+1. checks: on develop, a clean tree, in sync with GitHub, `gh` logged in,
+   `minisign` installed, the version newer than the last tag;
+2. drafts the release notes from the commits since the last tag and opens
+   them in `$EDITOR`; the result is prepended to `CHANGELOG.md` and becomes
+   the text users see under "What's new";
+3. bumps the version in `Cargo.toml` and `Cargo.lock`;
+4. runs the gate (fmt, clippy, tests);
+5. commits "Release v0.2.0", pushes develop and waits for CI on Linux and
+   Windows;
+6. tags `v0.2.0`, pushes the tag and fast-forwards master to it;
+7. waits for the Release workflow to build the draft;
+8. runs `cargo xtask sign-release v0.2.0` (minisign asks for your key
+   password);
+9. puts the notes on the draft, shows it and publishes it after you confirm.
+
+If anything fails after the tag is pushed (a build, signing, a lost
+connection), fix it and run `scripts/release.sh 0.2.0 --resume`: it picks up
+at the build. If a build fails because of the code, delete the tag
+(`git push origin :v0.2.0 && git tag -d v0.2.0`), fix it on develop and
+release again.
+
+## Every release, by hand
+
+What the script does, step by step, if you ever need to do it yourself.
+
 
 1. **Version.** Set `version` in `[workspace.package]` in `Cargo.toml`
    (semver: `0.2.0`, or `0.3.0-rc.1` for a pre-release). Run the checks and
@@ -65,7 +106,9 @@ from `cargo install rsign2` also works: pass `--tool rsign`.
 2. **Tag and push:**
 
    ```sh
-   git tag v0.2.0 && git push origin master v0.2.0
+   git tag -a v0.2.0 -m "Rusty Darts 0.2.0"
+   git push origin develop v0.2.0
+   git push origin "v0.2.0^{commit}:refs/heads/master"
    ```
 
 3. **Wait for CI.** The Release workflow builds
