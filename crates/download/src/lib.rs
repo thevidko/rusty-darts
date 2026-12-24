@@ -1,4 +1,5 @@
-//! Optional downloads (larger speech models, later voice packs).
+//! Optional downloads (larger speech models, later voice packs) and plain
+//! file downloads for updates ([`download_file`]).
 //!
 //! The app works fully offline without any of this; a download only
 //! happens when the user starts one. A [`Job`] names a zip by URL and
@@ -204,7 +205,7 @@ pub fn spawn(job: Job, mut sink: impl FnMut(Event) + Send + 'static) -> Handle {
 /// Runs `job` on the calling thread. `sink` receives progress events only
 /// (not the final one). Returns the installed folder.
 pub fn run(job: &Job, cancel: &AtomicBool, sink: &mut dyn FnMut(Event)) -> Result<PathBuf, Error> {
-    let zip = fetch(job, cancel, sink, true)?;
+    let zip = fetch(job, cancel, sink)?;
     if cancel.load(Ordering::SeqCst) {
         let _ = fs::remove_file(&zip);
         return Err(Error::Cancelled);
@@ -215,9 +216,12 @@ pub fn run(job: &Job, cancel: &AtomicBool, sink: &mut dyn FnMut(Event)) -> Resul
     result
 }
 
-fn agent() -> ureq::Agent {
+fn agent(https_only: bool) -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
+        // Also applies to every redirect: an https URL that redirects to
+        // http fails instead of downgrading.
+        .https_only(https_only)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
         .user_agent(concat!("rusty-darts/", env!("CARGO_PKG_VERSION")))
@@ -228,13 +232,67 @@ fn agent() -> ureq::Agent {
 const PROGRESS_STEP: u64 = 256 * 1024;
 
 /// Downloads and verifies; returns the path of the complete zip.
-fn fetch(
-    job: &Job,
+fn fetch(job: &Job, cancel: &AtomicBool, sink: &mut dyn FnMut(Event)) -> Result<PathBuf, Error> {
+    let file = FileDownload {
+        url: job.url.clone(),
+        dest: job.downloads_dir.join(format!("{}.zip", job.id)),
+        size: job.size,
+        sha256: Some(job.sha256.clone()),
+        https_only: false,
+    };
+    debug_assert_eq!(file.part_path(), job.part_path());
+    download_file(&file, cancel, sink)
+}
+
+/// One file to download as is (no unpacking), e.g. an update installer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileDownload {
+    pub url: String,
+    /// Where the complete file goes. The partial download is kept beside
+    /// it as `<dest>.part` and resumed by the next attempt.
+    pub dest: PathBuf,
+    /// Expected size in bytes, if known.
+    pub size: Option<u64>,
+    /// Expected SHA-256 (lowercase hex). `None` skips the check, for files
+    /// verified otherwise (a signature).
+    pub sha256: Option<String>,
+    /// Refuse plain `http://`, also in redirects.
+    pub https_only: bool,
+}
+
+impl FileDownload {
+    /// The partial download, `<dest>.part`.
+    pub fn part_path(&self) -> PathBuf {
+        let mut name = self.dest.file_name().unwrap_or_default().to_os_string();
+        name.push(".part");
+        self.dest.with_file_name(name)
+    }
+}
+
+/// Downloads one file on the calling thread, resuming an earlier partial
+/// download with an HTTP `Range` request. `sink` receives
+/// [`Event::Progress`] and [`Event::Verifying`]. Returns `dest`.
+///
+/// A network failure keeps the partial file (the next call resumes);
+/// cancelling or a hash mismatch deletes it.
+pub fn download_file(
+    file: &FileDownload,
+    cancel: &AtomicBool,
+    sink: &mut dyn FnMut(Event),
+) -> Result<PathBuf, Error> {
+    fetch_to(file, cancel, sink, true)
+}
+
+fn fetch_to(
+    job: &FileDownload,
     cancel: &AtomicBool,
     sink: &mut dyn FnMut(Event),
     allow_restart: bool,
 ) -> Result<PathBuf, Error> {
-    fs::create_dir_all(&job.downloads_dir).map_err(io_err("cannot create", &job.downloads_dir))?;
+    let dir = job.dest.parent().map(Path::to_path_buf).unwrap_or_default();
+    if !dir.as_os_str().is_empty() {
+        fs::create_dir_all(&dir).map_err(io_err("cannot create", &dir))?;
+    }
     let part = job.part_path();
     let mut have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
     if job.size.is_some_and(|size| have > size) {
@@ -243,13 +301,15 @@ fn fetch(
     }
 
     let mut hasher = Sha256::new();
-    if have > 0 {
+    if have > 0 && job.sha256.is_some() {
         hash_existing(&part, have, &mut hasher, cancel)?;
     }
 
     let complete = have > 0 && job.size == Some(have);
     if !complete {
-        let mut request = agent().get(&job.url).header("Accept-Encoding", "identity");
+        let mut request = agent(job.https_only)
+            .get(&job.url)
+            .header("Accept-Encoding", "identity");
         if have > 0 {
             request = request.header("Range", format!("bytes={have}-"));
         }
@@ -274,7 +334,7 @@ fn fetch(
             416 if have > 0 && allow_restart => {
                 // Our partial file does not fit the server's: start over.
                 let _ = fs::remove_file(&part);
-                return fetch(job, cancel, sink, false);
+                return fetch_to(job, cancel, sink, false);
             }
             _ => {
                 return Err(Error::Http {
@@ -344,17 +404,19 @@ fn fetch(
     }
 
     sink(Event::Verifying);
-    let got = hex(&hasher.finalize());
-    if !got.eq_ignore_ascii_case(&job.sha256) {
-        let _ = fs::remove_file(&part);
-        return Err(Error::HashMismatch {
-            expected: job.sha256.clone(),
-            got,
-        });
+    if let Some(expected) = &job.sha256 {
+        let got = hex(&hasher.finalize());
+        if !got.eq_ignore_ascii_case(expected) {
+            let _ = fs::remove_file(&part);
+            return Err(Error::HashMismatch {
+                expected: expected.clone(),
+                got,
+            });
+        }
     }
-    let zip = job.downloads_dir.join(format!("{}.zip", job.id));
-    fs::rename(&part, &zip).map_err(io_err("cannot rename", &part))?;
-    Ok(zip)
+    let _ = fs::remove_file(&job.dest);
+    fs::rename(&part, &job.dest).map_err(io_err("cannot rename", &part))?;
+    Ok(job.dest.clone())
 }
 
 fn hash_existing(

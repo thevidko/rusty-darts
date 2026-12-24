@@ -449,3 +449,57 @@ fn interrupted_message_is_readable() {
         "the download stopped after 20.6 MB of 41.2 MB (reset). Start it again to resume."
     );
 }
+
+#[test]
+fn a_plain_file_resumes_without_a_hash() {
+    let data: Vec<u8> = (0..300_000u32).map(|i| (i % 253) as u8).collect();
+    let server = Server::start(Behaviour {
+        body: data.clone(),
+        cut_after: Some(120_000),
+        ..Behaviour::default()
+    });
+    let dir = scratch();
+    let file = FileDownload {
+        url: server.url.clone(),
+        dest: dir.join("tmp/setup.exe"),
+        size: Some(data.len() as u64),
+        sha256: None,
+        https_only: false,
+    };
+    assert_eq!(file.part_path(), dir.join("tmp/setup.exe.part"));
+    let cancel = AtomicBool::new(false);
+    match download_file(&file, &cancel, &mut |_| {}) {
+        Err(Error::Interrupted { done, .. }) => assert_eq!(done, 120_000),
+        other => panic!("expected an interruption, got {other:?}"),
+    }
+    assert_eq!(fs::metadata(file.part_path()).unwrap().len(), 120_000);
+    let got = download_file(&file, &cancel, &mut |_| {}).unwrap();
+    assert_eq!(got, file.dest);
+    assert_eq!(fs::read(&got).unwrap(), data);
+    assert!(!file.part_path().exists());
+    assert_eq!(server.ranges(), ["", "bytes=120000-"]);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn https_only_refuses_plain_http() {
+    let server = Server::start(Behaviour {
+        body: b"x".to_vec(),
+        ..Behaviour::default()
+    });
+    let dir = scratch();
+    let file = FileDownload {
+        url: server.url.clone(),
+        dest: dir.join("f"),
+        size: None,
+        sha256: None,
+        https_only: true,
+    };
+    let err = download_file(&file, &AtomicBool::new(false), &mut |_| {}).unwrap_err();
+    assert!(
+        matches!(&err, Error::Network(m) if m.to_lowercase().contains("https")),
+        "{err:?}"
+    );
+    assert!(server.ranges().is_empty(), "no request was sent");
+    fs::remove_dir_all(dir).unwrap();
+}
