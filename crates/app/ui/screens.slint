@@ -1893,16 +1893,19 @@ export component StatisticsScreen inherits Page {
         spacing: Theme.s20;
         alignment: start;
         Segmented {
+            compact: true;
             options: Strings.period-options;
             current: root.data.period;
             chosen(i) => { root.set-period(i); }
         }
         Segmented {
+            compact: true;
             options: Strings.game-options;
             current: root.data.game;
             chosen(i) => { root.set-game(i); }
         }
         Segmented {
+            compact: true;
             options: Strings.opponent-options;
             current: root.data.opponents;
             chosen(i) => { root.set-opponents(i); }
@@ -1911,6 +1914,7 @@ export component StatisticsScreen inherits Page {
     if root.has-player && root.narrow: VerticalLayout {
         spacing: Theme.s8;
         Segmented {
+            compact: true;
             options: Strings.period-options;
             current: root.data.period;
             chosen(i) => { root.set-period(i); }
@@ -1919,11 +1923,13 @@ export component StatisticsScreen inherits Page {
             spacing: Theme.s20;
             alignment: start;
             Segmented {
+                compact: true;
                 options: Strings.game-options;
                 current: root.data.game;
                 chosen(i) => { root.set-game(i); }
             }
             Segmented {
+                compact: true;
                 options: Strings.opponent-options;
                 current: root.data.opponents;
                 chosen(i) => { root.set-opponents(i); }
