@@ -1068,6 +1068,18 @@ fn linux_update_swaps_the_folder() {
     .unwrap();
     install::cleanup(Some(&install_dir), &downloads, &v("0.2.0"));
     assert!(!old.exists());
+
+    // Folders without a release marker are never deleted.
+    let plain = rig.dir.join("usr/bin");
+    let plain_old = rig.dir.join("usr/bin.old");
+    fs::create_dir_all(&plain).unwrap();
+    fs::create_dir_all(plain_old.join("keep")).unwrap();
+    install::cleanup(Some(&plain), &downloads, &v("0.2.0"));
+    assert!(plain_old.join("keep").is_dir());
+    let junk_old = install::old_dir(&install_dir);
+    fs::create_dir_all(junk_old.join("not-ours")).unwrap();
+    install::cleanup(Some(&install_dir), &downloads, &v("0.2.0"));
+    assert!(junk_old.join("not-ours").is_dir(), "no marker in .old");
     assert!(
         downloads
             .join("rusty-darts-0.3.0-linux-x86_64.tar.gz.part")
@@ -1090,13 +1102,30 @@ fn a_failed_swap_rolls_back() {
     assert_eq!(fs::read(install_dir.join("rusty-darts")).unwrap(), b"exe");
     assert!(!install::old_dir(&install_dir).exists());
 
-    // A leftover .old from an interrupted update is replaced.
+    // Something else called <dir>.old is never deleted.
     let old = install::old_dir(&install_dir);
     fs::create_dir_all(old.join("junk")).unwrap();
     let staged = release_folder(&base.join("s"), "0.2.0", Platform::LinuxX64);
+    let err = install::swap_in(&staged, &install_dir).unwrap_err();
+    assert!(err.contains("not an earlier Rusty Darts"), "{err}");
+    assert!(old.join("junk").is_dir());
+
+    // A leftover .old from an interrupted update is replaced.
+    fs::remove_dir_all(&old).unwrap();
+    let leftover = release_folder(&base.join("l"), "0.0.9", Platform::LinuxX64);
+    fs::rename(&leftover, &old).unwrap();
     install::swap_in(&staged, &install_dir).unwrap();
-    assert!(install_dir.join("resources/RELEASE").is_file());
-    assert!(!old.join("junk").exists());
+    assert!(
+        fs::read_to_string(install_dir.join("resources/RELEASE"))
+            .unwrap()
+            .contains("0.2.0")
+    );
+    assert!(
+        fs::read_to_string(old.join("resources/RELEASE"))
+            .unwrap()
+            .contains("0.1.0"),
+        "the previous version replaced the leftover"
+    );
     fs::remove_dir_all(base).unwrap();
 }
 

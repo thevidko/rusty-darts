@@ -269,6 +269,16 @@ pub fn unpack_tarball(
 pub fn swap_in(staged: &Path, install: &Path) -> Result<(), String> {
     let old = old_dir(install);
     if old.exists() {
+        if !old
+            .join(darts_paths::RESOURCES_DIR)
+            .join(RELEASE_MARKER)
+            .is_file()
+        {
+            return Err(format!(
+                "{} exists and is not an earlier Rusty Darts; move it away and try again",
+                old.display()
+            ));
+        }
         fs::remove_dir_all(&old)
             .map_err(|e| format!("cannot remove the leftover {}: {e}", old.display()))?;
     }
@@ -294,13 +304,25 @@ pub fn swap_in(staged: &Path, install: &Path) -> Result<(), String> {
 /// files for versions up to `current` (a newer partial download is kept so
 /// it can resume). Safe to call at every start; errors are ignored.
 pub fn cleanup(exe_dir: Option<&Path>, download_dir: &Path, current: &Version) {
-    if let Some(dir) = exe_dir {
+    // Only folders that carry a release marker are ours to delete: never
+    // touch `/usr/bin.old` because the app happens to run from /usr/bin.
+    let is_release = |d: &Path| {
+        d.join(darts_paths::RESOURCES_DIR)
+            .join(RELEASE_MARKER)
+            .is_file()
+    };
+    if let Some(dir) = exe_dir.filter(|d| is_release(d)) {
         let old = old_dir(dir);
-        if old.is_dir() {
+        if old.is_dir() && is_release(&old) {
             let _ = fs::remove_dir_all(&old);
         }
         if let Some(staging) = staging_dir(dir)
             && staging.is_dir()
+            && fs::read_dir(&staging)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .all(|e| is_release(&e.path()))
         {
             let _ = fs::remove_dir_all(&staging);
         }
