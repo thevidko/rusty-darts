@@ -873,3 +873,218 @@ fn append_latency() {
         let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
     }
 }
+
+// --- player profiles ---
+
+mod profiles {
+    use super::*;
+    use crate::profile::{
+        ImportReport, PROFILE_VERSION, ProfileError, parse_profile, profile_json,
+    };
+
+    const NOW: Timestamp = Timestamp(1_798_137_000_000);
+
+    fn profile_err(e: &anyhow::Error) -> &ProfileError {
+        e.downcast_ref::<ProfileError>()
+            .unwrap_or_else(|| panic!("not a ProfileError: {e:#}"))
+    }
+
+    /// Jiří (1) beat Bot 60 (2) in match 1, stopped a match against Honza
+    /// (3) as match 2, and Honza played match 3 alone.
+    fn source() -> (Store, Script, Script, Script) {
+        let store = Store::open_in_memory().unwrap();
+        store.add_player(&human(1, "Jiří")).unwrap();
+        store.add_player(&bot(2, "Bot 60", 60)).unwrap();
+        store.add_player(&human(3, "Honza")).unwrap();
+        let m1 = Script::won(1, 100);
+        m1.append_all(&store);
+        let mut m2 = Script::new(
+            2,
+            200,
+            501,
+            &[
+                (1, "Jiří", PlayerKind::Human),
+                (3, "Honza", PlayerKind::Human),
+            ],
+        );
+        m2.visit(60, 3);
+        m2.visit(45, 3);
+        m2.push(EventKind::MatchEnded(MatchEnd::Abandoned));
+        m2.append_all(&store);
+        let mut m3 = Script::new(3, 300, 301, &[(3, "Honza", PlayerKind::Human)]);
+        m3.visit(100, 3);
+        m3.append_all(&store);
+        (store, m1, m2, m3)
+    }
+
+    fn exported() -> String {
+        let (a, ..) = source();
+        profile_json(&a.export_profile(PlayerId(1), NOW).unwrap())
+    }
+
+    fn counts(store: &Store) -> (usize, usize, usize) {
+        let players = store.players(true).unwrap().len();
+        let matches = store
+            .matches(&MatchFilter {
+                include_open: true,
+                ..Default::default()
+            })
+            .unwrap();
+        let events = matches
+            .iter()
+            .map(|m| store.match_events(m.id).unwrap().len())
+            .sum();
+        (players, matches.len(), events)
+    }
+
+    #[test]
+    fn export_holds_the_player_their_matches_and_who_they_met() {
+        let (a, m1, m2, _) = source();
+        let p = a.export_profile(PlayerId(1), NOW).unwrap();
+        assert_eq!(p.format, "rusty-darts-profile");
+        assert_eq!(p.format_version, PROFILE_VERSION);
+        assert_eq!(p.exported_at, NOW);
+        assert_eq!(p.player, PlayerId(1));
+        let ids: Vec<u128> = p.players.iter().map(|x| x.id.0).collect();
+        assert_eq!(ids, [1, 2, 3], "Jiří first, then whom he met");
+        assert_eq!(p.matches.len(), 2, "Honza's solo match is not his");
+        assert_eq!(p.matches[0].events, m1.events);
+        assert_eq!(p.matches[1].events, m2.events);
+        let err = a.export_profile(PlayerId(9), NOW).unwrap_err();
+        assert_eq!(store_err(&err), &StoreError::UnknownPlayer(PlayerId(9)));
+    }
+
+    #[test]
+    fn round_trip_into_another_store_and_again_changes_nothing() {
+        let (a, m1, m2, _) = source();
+        let text = exported();
+        let b = Store::open_in_memory().unwrap();
+        let report = b.import_profile(&parse_profile(&text).unwrap()).unwrap();
+        assert_eq!(
+            report,
+            ImportReport {
+                players_added: vec!["Jiří".into(), "Bot 60".into(), "Honza".into()],
+                matches_added: 2,
+                ..Default::default()
+            }
+        );
+        // Same records and the same events, so the same statistics.
+        for id in [1, 2, 3] {
+            assert_eq!(
+                b.player(PlayerId(id)).unwrap(),
+                a.player(PlayerId(id)).unwrap()
+            );
+        }
+        assert_eq!(b.match_events(MatchId(1)).unwrap(), m1.events);
+        assert_eq!(b.match_events(MatchId(2)).unwrap(), m2.events);
+        assert!(b.match_events(MatchId(3)).unwrap().is_empty());
+        assert_eq!(
+            b.recent_matches(5).unwrap()[1].winner,
+            Some(0),
+            "match 1 replays with Jiří as winner"
+        );
+        let before = counts(&b);
+        // The same file again: everything is known.
+        let again = b.import_profile(&parse_profile(&text).unwrap()).unwrap();
+        assert!(again.changed_nothing());
+        assert_eq!(again.players_reused.len(), 3);
+        assert_eq!(again.matches_skipped, 2);
+        assert_eq!(counts(&b), before);
+    }
+
+    #[test]
+    fn a_taken_name_gets_a_suffix_and_is_reported() {
+        let b = Store::open_in_memory().unwrap();
+        b.add_player(&human(99, "jiří")).unwrap();
+        b.add_player(&human(98, "Jiří (2)")).unwrap();
+        let report = b
+            .import_profile(&parse_profile(&exported()).unwrap())
+            .unwrap();
+        assert_eq!(report.renamed, vec![("Jiří".into(), "Jiří (3)".into())]);
+        assert_eq!(b.player(PlayerId(1)).unwrap().unwrap().name, "Jiří (3)");
+        // The match still names him as he played: events are unchanged.
+        assert_eq!(b.match_events(MatchId(1)).unwrap().len(), 6);
+    }
+
+    #[test]
+    fn a_damaged_file_writes_nothing() {
+        let b = Store::open_in_memory().unwrap();
+        let empty = counts(&b);
+        // A visit of 200 points: impossible, so the match does not replay.
+        let mut p = parse_profile(&exported()).unwrap();
+        if let EventKind::VisitRecorded(v) = &mut p.matches[1].events[1].kind {
+            v.points = Some(200);
+        }
+        let err = b.import_profile(&p).unwrap_err();
+        assert!(
+            matches!(profile_err(&err), ProfileError::BadMatch { id, .. } if *id == MatchId(2)),
+            "{err}"
+        );
+        assert_eq!(counts(&b), empty, "not even the players were added");
+        // A gap in the sequence.
+        let mut p = parse_profile(&exported()).unwrap();
+        p.matches[0].events.remove(2);
+        assert!(matches!(
+            profile_err(&b.import_profile(&p).unwrap_err()),
+            ProfileError::BadMatch { .. }
+        ));
+        // Cut off in the middle.
+        let text = exported();
+        let cut = &text[..text.len() / 2];
+        assert!(matches!(
+            parse_profile(cut).unwrap_err(),
+            ProfileError::Damaged(_)
+        ));
+        assert_eq!(
+            parse_profile("{\"format\": \"something else\"}").unwrap_err(),
+            ProfileError::NotAProfile
+        );
+        assert_eq!(counts(&b), empty);
+    }
+
+    #[test]
+    fn a_newer_format_is_refused_with_a_clear_message() {
+        let text = exported().replacen("\"format_version\": 1", "\"format_version\": 2", 1);
+        let err = parse_profile(&text).unwrap_err();
+        assert_eq!(
+            err,
+            ProfileError::TooNew {
+                found: 2,
+                supported: 1
+            }
+        );
+        assert!(
+            err.to_string().contains("newer version of Rusty Darts"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_match_played_on_is_extended_and_a_different_one_refused() {
+        // B got match 2 while it was still open (one visit).
+        let (a, _, m2, _) = source();
+        let b = Store::open_in_memory().unwrap();
+        for e in &m2.events[..2] {
+            b.append_event(e).unwrap();
+        }
+        let report = b
+            .import_profile(&a.export_profile(PlayerId(1), NOW).unwrap())
+            .unwrap();
+        assert_eq!((report.matches_added, report.matches_extended), (1, 1));
+        assert_eq!(b.match_events(MatchId(2)).unwrap(), m2.events);
+
+        // C has a match 2 of its own with other events: refused, nothing written.
+        let c = Store::open_in_memory().unwrap();
+        let mut other = Script::new(2, 200, 501, &[(7, "Eva", PlayerKind::Human)]);
+        other.visit(100, 3);
+        let mut first = other.events[0].clone();
+        first.id = EventId(0xdead);
+        c.append_event(&first).unwrap();
+        let before = counts(&c);
+        let err = c
+            .import_profile(&a.export_profile(PlayerId(1), NOW).unwrap())
+            .unwrap_err();
+        assert_eq!(profile_err(&err), &ProfileError::Conflict(MatchId(2)));
+        assert_eq!(counts(&c), before);
+    }
+}

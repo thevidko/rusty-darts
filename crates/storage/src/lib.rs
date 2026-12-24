@@ -27,6 +27,8 @@
 
 use std::path::{Path, PathBuf};
 
+pub mod profile;
+
 use darts_core::event::{
     Event, EventKind, Game, MatchConfig, MatchId, PlayerId, PlayerKind, Timestamp,
 };
@@ -384,8 +386,15 @@ impl Store {
     /// [`normalize_name`]. Names are unique case-insensitively among active
     /// (non-archived) humans; bots and archived players may share names.
     pub fn add_player(&self, player: &PlayerRecord) -> anyhow::Result<()> {
-        let name = normalize_name(&player.name)?;
         let tx = self.tx()?;
+        Self::insert_player(&tx, player)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// `add_player` inside an open transaction.
+    fn insert_player(tx: &Connection, player: &PlayerRecord) -> anyhow::Result<()> {
+        let name = normalize_name(&player.name)?;
         let exists: bool = tx.query_row(
             "SELECT EXISTS (SELECT 1 FROM players WHERE id = ?1)",
             [player.id.to_string()],
@@ -396,7 +405,7 @@ impl Store {
         }
         let human = is_human(&player.kind);
         if human && !player.archived {
-            Self::check_name_free(&tx, &name, None)?;
+            Self::check_name_free(tx, &name, None)?;
         }
         tx.execute(
             "INSERT INTO players (id, name, name_key, kind, human, created, archived)
@@ -411,7 +420,6 @@ impl Store {
                 player.archived,
             ],
         )?;
-        tx.commit()?;
         Ok(())
     }
 
@@ -502,6 +510,13 @@ impl Store {
     /// Rules are not checked here: validate with `MatchState::check` first.
     pub fn append_event(&self, event: &Event) -> anyhow::Result<()> {
         let tx = self.tx()?;
+        Self::append_in(&tx, event)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// `append_event` inside an open transaction.
+    fn append_in(tx: &Connection, event: &Event) -> anyhow::Result<()> {
         let match_id = event.match_id.to_string();
         let dup: bool = tx.query_row(
             "SELECT EXISTS (SELECT 1 FROM events WHERE id = ?1)",
@@ -528,7 +543,7 @@ impl Store {
             if exists {
                 return Err(StoreError::DuplicateMatch(event.match_id).into());
             }
-            Self::insert_match(&tx, event, config)?;
+            Self::insert_match(tx, event, config)?;
         } else {
             let ended: Option<Option<i64>> = tx
                 .query_row(
@@ -577,7 +592,6 @@ impl Store {
                 serde_json::to_string(event)?,
             ],
         )?;
-        tx.commit()?;
         Ok(())
     }
 
