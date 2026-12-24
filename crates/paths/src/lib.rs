@@ -215,13 +215,14 @@ fn platform_data_dir(env: &Env) -> PathBuf {
     }
 }
 
-/// `Path::is_absolute` for the target platform, so the Windows rules can be
-/// tested on Linux: there `C:\x` is not absolute to std.
+/// Whether `p` is absolute under the Unix or the Windows rules, decided
+/// from the text so both can be tested on either platform (`std` thinks
+/// `C:\x` is relative on Linux and `/x` relative on Windows).
 fn is_absolute(p: &Path, windows: bool) -> bool {
-    if !windows {
-        return p.is_absolute();
-    }
     let s = p.as_os_str().to_string_lossy();
+    if !windows {
+        return s.starts_with('/');
+    }
     let b = s.as_bytes();
     (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/'))
         || s.starts_with(r"\\")

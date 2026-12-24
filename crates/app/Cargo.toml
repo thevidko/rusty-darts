@@ -32,3 +32,7 @@ slint-build.workspace = true
 
 [lints]
 workspace = true
+
+# Windows only: embeds the icon and version info into rusty-darts.exe.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1.34"

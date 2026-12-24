@@ -1,5 +1,9 @@
 //! Rusty Darts: the desktop app.
 
+// A release build on Windows is a GUI program: no console window. Debug
+// builds keep the console for stderr logging; Linux is unaffected.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod bots;
 mod caller;

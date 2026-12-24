@@ -236,7 +236,9 @@ mod tests {
 
     fn layout(root: &Path) -> Layout {
         Layout::from_env(&Env {
+            windows: cfg!(windows),
             xdg_data_home: Some(root.join("data")),
+            appdata: Some(root.join("data")),
             home: Some(root.to_path_buf()),
             exe_dir: Some(root.join("app")),
             ..Env::default()
