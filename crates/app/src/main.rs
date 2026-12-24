@@ -21,6 +21,7 @@ mod rust_edge;
 mod session;
 mod stats_screen;
 mod stats_view;
+mod updates;
 mod view;
 mod visit_flow;
 mod voice;
@@ -53,6 +54,10 @@ fn open_store() -> Store {
 
 fn main() -> anyhow::Result<()> {
     let demo = std::env::var("RUSTY_DARTS_SCREEN").ok();
+    if demo.is_none() {
+        // The previous folder of a Linux self-update, finished downloads.
+        darts_update::cleanup_after_update();
+    }
     let store = if demo.is_some() {
         Store::open_in_memory()?
     } else {
