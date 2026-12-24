@@ -1178,3 +1178,50 @@ fn choosing_ignores_drafts_and_bad_tags() {
     assert_eq!(ver, v("0.3.0"));
     assert!(release::choose(&v("0.3.0"), &list).is_none());
 }
+
+// ---- Signatures made by a real signer (rsign2), see fixtures/README.md ----
+
+#[test]
+fn signatures_from_a_real_signer_verify() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/fixtures");
+    let name = "rusty-darts-0.2.0-linux-x86_64.tar.gz";
+    let file = fixtures.join(name);
+    let ver = v("0.2.0");
+    let expected = signature::Expected {
+        version: &ver,
+        platform: Platform::LinuxX64,
+        file_name: name,
+    };
+    let scratch = scratch();
+    let tampered = scratch.join(name);
+    let mut data = fs::read(&file).unwrap();
+    data[0] ^= 1;
+    fs::write(&tampered, data).unwrap();
+    for kind in ["ed25519", "slh-dsa"] {
+        let public = fs::read_to_string(fixtures.join(format!("{kind}.pub"))).unwrap();
+        let key = signature::parse_public_key(public.lines().nth(1).unwrap()).unwrap();
+        let sig = fs::read_to_string(fixtures.join(format!("{name}.{kind}.minisig"))).unwrap();
+        signature::verify_file(&key, &file, &sig, &expected)
+            .unwrap_or_else(|e| panic!("{kind}: {e}"));
+        assert_eq!(
+            signature::verify_file(&key, &tampered, &sig, &expected),
+            Err(signature::VerifyError::InvalidSignature),
+            "{kind}"
+        );
+        let other = v("0.2.1");
+        let wrong = signature::Expected {
+            version: &other,
+            ..expected.clone()
+        };
+        assert!(matches!(
+            signature::verify_file(&key, &file, &sig, &wrong),
+            Err(signature::VerifyError::WrongVersion { .. })
+        ));
+    }
+    // A signature made by one key type is refused by the other key.
+    let ed = fs::read_to_string(fixtures.join("ed25519.pub")).unwrap();
+    let ed = signature::parse_public_key(ed.lines().nth(1).unwrap()).unwrap();
+    let pq_sig = fs::read_to_string(fixtures.join(format!("{name}.slh-dsa.minisig"))).unwrap();
+    assert!(signature::verify_file(&ed, &file, &pq_sig, &expected).is_err());
+    fs::remove_dir_all(scratch).unwrap();
+}
