@@ -22,9 +22,14 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
-# Skia draws through Vulkan, Direct3D or Metal; Slint falls back to
-# FemtoVG (OpenGL) and then to software rendering if it cannot start.
-# OpenGL alone drops to 30 fps on NVIDIA under Wayland.
+# Skia draws through Direct3D on Windows and Metal on macOS; Slint falls
+# back to FemtoVG (OpenGL) and then to software rendering if it cannot start.
+slint = { workspace = true, features = ["renderer-skia"] }
+
+# Linux: Skia over Vulkan. OpenGL alone drops to 30 fps on NVIDIA under
+# Wayland. Not on Windows: there are no prebuilt Skia binaries with Vulkan
+# for MSVC, and Direct3D is the better path there anyway.
+[target.'cfg(target_os = "linux")'.dependencies]
 slint = { workspace = true, features = ["renderer-skia", "renderer-skia-vulkan"] }
 
 [build-dependencies]
