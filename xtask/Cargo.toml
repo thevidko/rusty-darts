@@ -11,6 +11,7 @@ darts-bot.workspace = true
 darts-voice.workspace = true
 darts-caller.workspace = true
 darts-paths.workspace = true
+darts-update.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 serde.workspace = true

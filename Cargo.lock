@@ -6660,6 +6660,7 @@ dependencies = [
  "darts-caller",
  "darts-core",
  "darts-paths",
+ "darts-update",
  "darts-voice",
  "hound",
  "serde",

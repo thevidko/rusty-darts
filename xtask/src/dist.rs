@@ -11,6 +11,8 @@
 //!   resources/models/      vosk-model-small-en-us-0.15
 //!   resources/voices/      en-gb-cori, en-gb-northern-male
 //!   resources/vosk/        libvosk.so, or libvosk.dll + MinGW DLLs
+//!   resources/RELEASE      "rusty-darts <version> <os>-x86_64": marks a
+//!                          release, so the updater may replace it
 //!   rusty-darts.desktop, rusty-darts.svg, install-desktop-entry.sh (Linux)
 //! ```
 //!
@@ -55,6 +57,11 @@ pub fn folder_name(version: &str, os: &str) -> String {
     format!("rusty-darts-{version}-{os}-x86_64")
 }
 
+/// The content of `resources/RELEASE`; must match what darts-update expects.
+pub fn release_marker(version: &str, os: &str) -> String {
+    format!("rusty-darts {version} {os}-x86_64")
+}
+
 pub fn run(args: &DistArgs) -> anyhow::Result<()> {
     let root = workspace_root();
     let version = env!("CARGO_PKG_VERSION");
@@ -97,6 +104,12 @@ pub fn run(args: &DistArgs) -> anyhow::Result<()> {
 
     println!("Assembling {}", out.display());
     copy_file(&binary, &out.join(&exe_name))?;
+    // Without this marker the app treats itself as a development build and
+    // never replaces its own files (darts-update).
+    fs::write(
+        resources.join(darts_update::install::RELEASE_MARKER),
+        format!("{}\n", release_marker(version, os_name())),
+    )?;
 
     // Speech model.
     copy_dir(
@@ -430,6 +443,23 @@ mod tests {
             folder_name("0.1.0", "linux"),
             "rusty-darts-0.1.0-linux-x86_64"
         );
+    }
+
+    #[test]
+    fn release_marker_matches_the_updater() {
+        let v = darts_update::Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
+        for (os, platform) in [
+            ("linux", darts_update::Platform::LinuxX64),
+            ("windows", darts_update::Platform::WindowsX64),
+        ] {
+            assert_eq!(
+                release_marker(env!("CARGO_PKG_VERSION"), os),
+                darts_update::install::marker_line(&v, platform)
+            );
+            // The archive and installer names the updater looks for.
+            let name = darts_update::release::asset_name(&v, platform);
+            assert!(name.starts_with(&folder_name(env!("CARGO_PKG_VERSION"), os)));
+        }
     }
 
     #[test]

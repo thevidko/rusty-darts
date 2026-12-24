@@ -9,6 +9,7 @@ mod piper;
 mod prng;
 mod prompts;
 mod record;
+mod sign_release;
 mod vad;
 mod voicepack;
 
@@ -39,6 +40,9 @@ enum Cmd {
     CalibrateBots(calibrate::CalibrateArgs),
     /// Assemble a portable release folder (and a .tar.gz with --archive).
     Dist(dist::DistArgs),
+    /// Sign a draft release's update files with your minisign key and
+    /// upload the signatures (RELEASING.md).
+    SignRelease(sign_release::SignReleaseArgs),
     /// Print the workspace version (for release scripts).
     Version,
 }
@@ -53,6 +57,7 @@ fn main() -> anyhow::Result<()> {
         Cmd::CheckPack(args) => voicepack::check(&args),
         Cmd::CalibrateBots(args) => calibrate::run(&args),
         Cmd::Dist(args) => dist::run(&args),
+        Cmd::SignRelease(args) => sign_release::run(&args),
         Cmd::Version => {
             println!("{}", env!("CARGO_PKG_VERSION"));
             Ok(())

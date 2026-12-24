@@ -1,5 +1,14 @@
 # Release builds: a Linux .tar.gz and a Windows installer, uploaded to a
-# draft GitHub Release (publish it by hand after a look).
+# draft GitHub Release. The maintainer then signs both on their own machine
+# (`cargo xtask sign-release v<version>`, which uploads the .minisig files)
+# and publishes the draft; see RELEASING.md. No signing key is used or
+# stored here: the app installs an update only with a valid signature.
+#
+# The file names are what the app's updater looks for (crates/update,
+# release::asset_name): rusty-darts-<version>-linux-x86_64.tar.gz and
+# rusty-darts-<version>-windows-x86_64-setup.exe. `xtask dist` also writes
+# resources/RELEASE, which marks the folder as a release the updater may
+# replace.
 #
 # - Push a tag v<version> (the version in Cargo.toml) to build and draft a
 #   release.
@@ -170,6 +179,10 @@ jobs:
           TAG: v${{ needs.linux.outputs.version }}
         run: |
           ls -l out
+          version="${TAG#v}"
+          for f in "rusty-darts-$version-linux-x86_64.tar.gz" "rusty-darts-$version-windows-x86_64-setup.exe"; do
+            test -f "out/$f" || { echo "::error::out/$f is missing (the updater expects this name)"; exit 1; }
+          done
           (cd out && sha256sum * > SHA256SUMS.txt)
           gh release create "$TAG" out/* \
             --draft --target "$GITHUB_SHA" \
