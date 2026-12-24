@@ -1,4 +1,5 @@
-//! `cargo xtask fetch-models`: downloads the Vosk library and English
+//! `cargo xtask fetch-models`: downloads the Vosk library (the Linux or
+//! the Windows build, matching the machine xtask runs on) and English
 //! models, checks their SHA-256 and unpacks them into `models/`.
 //!
 //! Sources and licenses are recorded in THIRD_PARTY.md. Keep the two in
@@ -35,6 +36,24 @@ pub const LIBVOSK: Asset = Asset {
     folder: "vosk-linux-x86_64-0.3.45",
     check_file: "libvosk.so",
 };
+
+/// The official Windows build: `libvosk.dll` plus the MinGW runtime DLLs it
+/// needs (`libgcc_s_seh-1.dll`, `libstdc++-6.dll`, `libwinpthread-1.dll`).
+pub const LIBVOSK_WINDOWS: Asset = Asset {
+    url: "https://github.com/alphacep/vosk-api/releases/download/v0.3.45/vosk-win64-0.3.45.zip",
+    sha256: "f1dcc9cca460630f81ea8f71794f69c80bed6556d2a4e6237b5785e1d2dff34b",
+    folder: "vosk-win64-0.3.45",
+    check_file: "libvosk.dll",
+};
+
+/// The Vosk library for the platform xtask runs on.
+pub fn libvosk() -> Asset {
+    if cfg!(windows) {
+        LIBVOSK_WINDOWS
+    } else {
+        LIBVOSK
+    }
+}
 
 pub const MODEL_SMALL: Asset = Asset {
     url: "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
@@ -75,7 +94,7 @@ pub struct FetchArgs {
 
 impl FetchArgs {
     pub fn assets(&self) -> Vec<Asset> {
-        let mut assets = vec![LIBVOSK];
+        let mut assets = vec![libvosk()];
         if self.all {
             assets.extend([MODEL_SMALL, MODEL_LGRAPH]);
         } else {
@@ -355,16 +374,18 @@ mod tests {
             dir: "models".into(),
             from: None,
         };
-        assert_eq!(args(false, false, false).assets(), [LIBVOSK, MODEL_SMALL]);
-        assert_eq!(args(false, false, true).assets(), [LIBVOSK, MODEL_LGRAPH]);
+        let lib = libvosk();
+        assert_eq!(args(false, false, false).assets(), [lib, MODEL_SMALL]);
+        assert_eq!(args(false, false, true).assets(), [lib, MODEL_LGRAPH]);
         assert_eq!(
             args(false, true, true).assets(),
-            [LIBVOSK, MODEL_SMALL, MODEL_LGRAPH]
+            [lib, MODEL_SMALL, MODEL_LGRAPH]
         );
         assert_eq!(
             args(true, false, false).assets(),
-            [LIBVOSK, MODEL_SMALL, MODEL_LGRAPH]
+            [lib, MODEL_SMALL, MODEL_LGRAPH]
         );
+        assert_eq!(LIBVOSK_WINDOWS.file_name(), "vosk-win64-0.3.45.zip");
         assert_eq!(MODEL_SMALL.file_name(), "vosk-model-small-en-us-0.15.zip");
     }
 }

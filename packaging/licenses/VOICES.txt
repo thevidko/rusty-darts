@@ -1,0 +1,29 @@
+Caller voices: attribution
+==========================
+
+The caller voice packs in resources/voices/ are recordings generated with
+Piper (https://github.com/OHF-Voice/piper1-gpl) from the voices below. The
+recordings were trimmed and loudness-normalised; no other changes were made.
+Each pack's pack.toml repeats its author, licence and source.
+
+en-gb-cori (default)
+  Voice:    en_GB-cori-medium, rhasspy/piper-voices
+            https://huggingface.co/rhasspy/piper-voices (revision 97f2183611472245675bc257b5849a85ad0e853e)
+  Speaker:  Cori Samuel (LibriVox volunteer reader), from the Hi-Fi
+            Multi-Speaker English TTS Dataset, NVIDIA Corporation,
+            https://www.openslr.org/109/ (Bakhturina et al., Interspeech 2021)
+  Licence:  Creative Commons Attribution 4.0 International (CC BY 4.0)
+            https://creativecommons.org/licenses/by/4.0/
+
+en-gb-northern-male
+  Voice:    en_GB-northern_english_male-medium, rhasspy/piper-voices
+            https://huggingface.co/rhasspy/piper-voices (revision 97f2183611472245675bc257b5849a85ad0e853e)
+  Dataset:  Crowdsourced high-quality UK and Ireland English dialect speech
+            data set, Google, https://www.openslr.org/83/
+  Licence:  Creative Commons Attribution-ShareAlike 4.0 International
+            (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+            The generated recordings are an adaptation and are shared under
+            CC BY-SA 4.0 as well.
+
+No endorsement by the speakers, dataset authors or Piper developers is
+implied.

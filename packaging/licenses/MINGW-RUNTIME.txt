@@ -1,0 +1,20 @@
+MinGW runtime DLLs (Windows only)
+=================================
+
+The official Vosk 0.3.45 Windows build (vosk-win64-0.3.45.zip from
+https://github.com/alphacep/vosk-api/releases/tag/v0.3.45) is compiled with
+MinGW-w64 and ships three runtime DLLs next to libvosk.dll. They are
+included unchanged in resources/vosk/.
+
+libgcc_s_seh-1.dll, libstdc++-6.dll
+  GCC runtime libraries (built with GCC 10, Debian mingw-w64 packages).
+  Licence: GNU General Public License version 3 with the GCC Runtime
+  Library Exception, version 3.1. See GPL-3.0.txt and
+  GCC-RUNTIME-LIBRARY-EXCEPTION-3.1.txt.
+  Source: https://gcc.gnu.org/ (GCC 10) and the Debian source packages
+  gcc-mingw-w64 and mingw-w64, https://sources.debian.org/
+
+libwinpthread-1.dll
+  MinGW-w64 winpthreads (mingw-w64 8.0.0).
+  Licence: MIT-style, see winpthreads-COPYING.txt.
+  Source: https://github.com/mingw-w64/mingw-w64/tree/v8.0.0/mingw-w64-libraries/winpthreads

@@ -2,6 +2,7 @@
 
 mod calibrate;
 mod dataset;
+mod dist;
 mod eval;
 mod fetch;
 mod piper;
@@ -36,6 +37,10 @@ enum Cmd {
     CheckPack(voicepack::CheckPackArgs),
     /// Find each bot level's spread by simulating legs of 501.
     CalibrateBots(calibrate::CalibrateArgs),
+    /// Assemble a portable release folder (and a .tar.gz with --archive).
+    Dist(dist::DistArgs),
+    /// Print the workspace version (for release scripts).
+    Version,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -47,5 +52,10 @@ fn main() -> anyhow::Result<()> {
         Cmd::VoicePack(args) => voicepack::run(&args),
         Cmd::CheckPack(args) => voicepack::check(&args),
         Cmd::CalibrateBots(args) => calibrate::run(&args),
+        Cmd::Dist(args) => dist::run(&args),
+        Cmd::Version => {
+            println!("{}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
     }
 }

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Rusty Darts
+GenericName=Darts Scorer
+Comment=Keep darts scores by voice
+Exec=rusty-darts
+Icon=rusty-darts
+Terminal=false
+Categories=Game;SportsGame;
+Keywords=darts;scorer;501;
