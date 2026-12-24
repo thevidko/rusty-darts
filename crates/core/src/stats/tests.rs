@@ -694,3 +694,270 @@ fn opponents_and_filters_keep_bot_numbers_apart() {
         PlayerTotals::default()
     );
 }
+
+#[test]
+fn abandoned_matches_are_counted_apart_from_wins_and_losses() {
+    // abandoned_match: stopped in leg 2 with no winner. Both players get one
+    // abandoned match and no win or loss. two_player_match is won, so it
+    // adds no abandoned match; merging gives 1 abandoned, P0 0–1 in matches.
+    let state = abandoned_match().state();
+    for p in 0..2 {
+        let t = PlayerTotals::from_match(&state, p);
+        assert_eq!(t.matches_abandoned, 1);
+        assert_eq!(t.matches, Record::default());
+    }
+    let mut t = PlayerTotals::from_match(&two_player_match().state(), 0);
+    assert_eq!(t.matches_abandoned, 0);
+    t.merge(&PlayerTotals::from_match(&state, 0));
+    assert_eq!(t.matches_abandoned, 1);
+    assert_eq!(t.matches, Record { won: 0, lost: 1 });
+    assert_eq!(t.matches_played, 2);
+}
+
+#[test]
+fn totals_for_one_leg() {
+    // two_player_match, leg 3 for P1: 140 + 140 + 121 + 100 = 501 in
+    // 3 + 3 + 3 + 2 = 11 darts: 501 / 11 × 3 = 136.636…; first 9: 401 / 9 × 3
+    // = 133.666…; checkout 1/1 from 100; won the leg P0 started: a break.
+    let state = two_player_match().state();
+    let t = PlayerTotals::from_leg(&state.legs()[2], 1, 2);
+    assert_eq!(t.matches_played, 0);
+    assert_eq!((t.points, t.darts), (501, 11));
+    assert_close(t.three_dart_average(), 501.0 * 3.0 / 11.0);
+    assert_close(t.first9_average(), 401.0 / 3.0);
+    assert_eq!(t.checkout_percentage().to_string(), "100% (1/1)");
+    assert_eq!(t.highest_checkout, Some(100));
+    assert_eq!(t.best_leg, Some(11));
+    assert_eq!(t.legs, Record { won: 1, lost: 0 });
+    assert_eq!(t.breaks, Ratio::new(1, 1));
+}
+
+#[test]
+fn hit_map_by_segment_and_ring() {
+    // dart_entry_match: T20 ×6 and S20 once; S10 twice; outer bull and bull
+    // once each; T12, T19, S17, S1 and D8 once; one miss. 17 darts.
+    let t = PlayerTotals::from_match(&dart_entry_match().state(), 0);
+    let map = t.dart_detail.hit_map();
+    assert_eq!(map.len(), 21, "20 segments and the bull");
+    let order: Vec<u8> = map.iter().map(|s| s.segment).collect();
+    assert_eq!(
+        order,
+        [
+            20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5, 25
+        ]
+    );
+    let seg = |n: u8| *map.iter().find(|s| s.segment == n).unwrap();
+    let hits = |s: SegmentHits| (s.single, s.double, s.treble);
+    assert_eq!(hits(seg(20)), (1, 0, 6));
+    assert_eq!(hits(seg(10)), (2, 0, 0));
+    assert_eq!(hits(seg(25)), (1, 1, 0));
+    assert_eq!(hits(seg(8)), (0, 1, 0));
+    assert_eq!(hits(seg(12)), (0, 0, 1));
+    assert_eq!(hits(seg(18)), (0, 0, 0));
+    assert_eq!(seg(20).total(), 7);
+    assert_eq!(t.dart_detail.misses(), 1);
+    // Every dart is on the map or a miss: 16 + 1 = 17.
+    assert_eq!(map.iter().map(SegmentHits::total).sum::<u32>(), 16);
+    assert!(t.dart_detail.has_data());
+    assert!(
+        !PlayerTotals::from_match(&solo_301().state(), 0)
+            .dart_detail
+            .has_data()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// History: filters, progress over time and personal bests.
+
+use super::history::{MatchOutcome, PlayerHistory, StatsFilter};
+
+const DAY: i64 = 86_400_000;
+const DAY0: i64 = 1_766_000_000_000;
+const H: PlayerId = PlayerId(100);
+
+/// The script's events as match `id`, started on day `day`.
+fn on_day(script: Script, id: u128, day: i64) -> MatchState {
+    let events: Vec<Event> = script
+        .events
+        .into_iter()
+        .enumerate()
+        .map(|(i, mut e)| {
+            e.match_id = MatchId(id);
+            e.timestamp = Timestamp(DAY0 + day * DAY + i as i64 * 1000);
+            e
+        })
+        .collect();
+    MatchState::replay(&events).expect("valid")
+}
+
+/// H (player 100) plays, in this order of days:
+///
+/// | match | day | what | H points / darts | first 9 | checkout | 180s | best leg | highest out |
+/// |---|---|---|---|---|---|---|---|---|
+/// | 1 | 1 | two_player_match, lost | 992 / 30 | 770 / 24 | 1/1 | 1 | 12 | 121 |
+/// | 2 | 2 | solo_301 (301), finished | 301 / 15 | 240 / 9 | 1/3 | 1 | 15 | 40 |
+/// | 3 | 3 | abandoned_match, stopped | 546 / 15 | 425 / 12 | 1/1 | 1 | 12 | 121 |
+/// | 4 | 4 | still being played: left out | — | | | | | |
+/// | 5 | 5 | 180, then stopped: no leg finished | 180 / 3 | 180 / 3 | 0/0 | 1 | — | — |
+///
+/// Match 3, first 9: leg 1 140 + 180 + 60 = 380 in 9, the unfinished leg
+/// 45 in 3: 425 / 12. Its leg 1 visits before the checkout start above 170
+/// (no dart at a double), the 45 starts at 501: checkout 1/1.
+/// Match 2 is passed in first to check the sort by start time.
+fn history_matches() -> Vec<MatchState> {
+    let mut in_play = Script::new(501, &[HUMAN, HUMAN], 1);
+    in_play.score(180);
+    let mut short = Script::new(501, &[HUMAN, HUMAN], 1);
+    short.score(180);
+    short.score(60);
+    short.push(EventKind::MatchEnded(crate::event::MatchEnd::Abandoned));
+    vec![
+        on_day(solo_301(), 2, 2),
+        on_day(two_player_match(), 1, 1),
+        on_day(abandoned_match(), 3, 3),
+        on_day(in_play, 4, 4),
+        on_day(short, 5, 5),
+    ]
+}
+
+#[test]
+fn history_keeps_finished_and_stopped_matches_in_time_order() {
+    let states = history_matches();
+    let h = PlayerHistory::build(H, &states, &StatsFilter::default());
+    let ids: Vec<u128> = h.matches.iter().map(|m| m.match_id.0).collect();
+    assert_eq!(ids, [1, 2, 3, 5], "the match in play is left out");
+    let outcomes: Vec<MatchOutcome> = h.matches.iter().map(|m| m.outcome).collect();
+    use MatchOutcome::*;
+    assert_eq!(outcomes, [Lost, Finished, Stopped, Stopped]);
+    // Totals: 992 + 301 + 546 + 180 = 2019 points in 30 + 15 + 15 + 3 = 63
+    // darts: 2019 / 63 × 3 = 96.142857…
+    let t = &h.totals;
+    assert_eq!((t.points, t.darts), (2019, 63));
+    assert_close(t.three_dart_average(), 2019.0 / 21.0);
+    // Won 0, lost 1 (match 1), stopped 2 (matches 3 and 5); 4 played.
+    assert_eq!(t.matches, Record { won: 0, lost: 1 });
+    assert_eq!(t.matches_abandoned, 2);
+    assert_eq!(t.matches_played, 4);
+    assert_eq!(t.scores_180, 4);
+}
+
+#[test]
+fn progress_rolls_over_raw_totals() {
+    // Window 2:
+    // match 1: 99.2 | rolling 99.2 | first 9 96.25 / 96.25 | 1/1 and 1/1
+    // match 2: 60.2 | (992 + 301) / (30 + 15) × 3 = 86.2
+    //          first 9 80 | (770 + 240) / (24 + 9) × 3 = 91.8181…
+    //          checkout 1/3 | 2/4
+    // match 3: 109.2 | (301 + 546) / (15 + 15) × 3 = 84.7
+    //          first 9 106.25 | (240 + 425) / (9 + 12) × 3 = 95
+    //          checkout 1/1 | 2/4
+    // match 5: 180 | (546 + 180) / (15 + 3) × 3 = 121; checkout 0/0 "—" |
+    //          1/1
+    // An average of the two match averages would give (99.2 + 60.2) / 2 =
+    // 79.7 for match 2, not 86.2.
+    let states = history_matches();
+    let p = PlayerHistory::build(H, &states, &StatsFilter::default()).progress(2);
+    assert_eq!(p.len(), 4);
+    assert_eq!(p[0].started, Timestamp(DAY0 + DAY));
+    assert_close(p[0].average, 99.2);
+    assert_close(p[0].rolling_average, 99.2);
+    assert_close(p[0].first9, 96.25);
+    assert_close(p[0].rolling_first9, 96.25);
+    assert_close(p[1].average, 60.2);
+    assert_close(p[1].rolling_average, 86.2);
+    assert_close(p[1].first9, 80.0);
+    assert_close(p[1].rolling_first9, 1010.0 / 11.0);
+    assert_eq!(p[1].checkout, Ratio::new(1, 3));
+    assert_eq!(p[1].rolling_checkout, Ratio::new(2, 4));
+    assert_close(p[2].average, 109.2);
+    assert_close(p[2].rolling_average, 84.7);
+    assert_close(p[2].first9, 106.25);
+    assert_close(p[2].rolling_first9, 95.0);
+    assert_eq!(p[2].rolling_checkout, Ratio::new(2, 4));
+    assert_close(p[3].average, 180.0);
+    assert_close(p[3].rolling_average, 121.0);
+    assert_eq!(p[3].checkout.to_string(), "—");
+    assert_eq!(p[3].rolling_checkout, Ratio::new(1, 1));
+}
+
+#[test]
+fn personal_bests_take_the_earliest_of_equal_values() {
+    // Best average: match 3, 109.2. Match 5 has 180 but no finished leg, so
+    // it does not qualify. Best leg 12 (matches 1 and 3: match 1 first).
+    // Highest checkout 121 (matches 1 and 3: match 1). Most 180s: 1 in
+    // every match: match 1.
+    let states = history_matches();
+    let b = PlayerHistory::build(H, &states, &StatsFilter::default()).bests();
+    let avg = b.average.unwrap();
+    assert_eq!(avg.match_id, MatchId(3));
+    assert_close(Some(avg.value), 109.2);
+    assert_eq!(avg.started, Timestamp(DAY0 + 3 * DAY));
+    let leg = b.best_leg.unwrap();
+    assert_eq!((leg.value, leg.match_id), (12, MatchId(1)));
+    let out = b.highest_checkout.unwrap();
+    assert_eq!((out.value, out.match_id), (121, MatchId(1)));
+    let tons = b.most_180s.unwrap();
+    assert_eq!((tons.value, tons.match_id), (1, MatchId(1)));
+}
+
+#[test]
+fn history_filters_by_period_game_and_opponents() {
+    let states = history_matches();
+    let ids = |f: StatsFilter| -> Vec<u128> {
+        PlayerHistory::build(H, &states, &f)
+            .matches
+            .iter()
+            .map(|m| m.match_id.0)
+            .collect()
+    };
+    // Period: from the start of day 2 to the start of day 5 (exclusive).
+    let period = StatsFilter {
+        since: Some(Timestamp(DAY0 + 2 * DAY)),
+        until: Some(Timestamp(DAY0 + 5 * DAY)),
+        ..StatsFilter::default()
+    };
+    assert_eq!(ids(period), [2, 3]);
+    // In that period the best leg and highest checkout come from match 3.
+    let b = PlayerHistory::build(H, &states, &period).bests();
+    assert_eq!(b.best_leg.unwrap().match_id, MatchId(3));
+    assert_eq!(b.highest_checkout.unwrap().match_id, MatchId(3));
+    // Game: only match 2 is 301; 701 has nothing.
+    let game = |start| StatsFilter {
+        start: Some(start),
+        ..StatsFilter::default()
+    };
+    assert_eq!(ids(game(301)), [2]);
+    assert_eq!(ids(game(501)), [1, 3, 5]);
+    assert!(ids(game(701)).is_empty());
+    // Opponents.
+    let opp = |opponents| StatsFilter {
+        opponents,
+        ..StatsFilter::default()
+    };
+    assert_eq!(ids(opp(OpponentFilter::Humans)), [1, 3, 5]);
+    assert_eq!(ids(opp(OpponentFilter::Solo)), [2]);
+    assert!(ids(opp(OpponentFilter::Bots)).is_empty());
+    // An empty history has no averages and no bests.
+    let none = PlayerHistory::build(H, &states, &game(701));
+    assert_eq!(none.totals.three_dart_average(), None);
+    assert_eq!(none.bests(), Default::default());
+    assert!(none.progress(5).is_empty());
+}
+
+#[test]
+fn history_of_a_bot_stays_apart_from_humans() {
+    // Human 1 vs bot 2 (bot throws 60), then the match is stopped. The
+    // human's history holds only the human's 180; the bot's only its 60.
+    let bot = PlayerKind::Bot { level: 60 };
+    let mut a = Script::with_ids(&[(1, HUMAN), (2, bot)]);
+    a.score(180);
+    a.score(60);
+    a.push(EventKind::MatchEnded(crate::event::MatchEnd::Abandoned));
+    let states = [a.state()];
+    let human = PlayerHistory::build(PlayerId(1), &states, &StatsFilter::default());
+    assert_eq!(human.totals.points, 180);
+    assert_eq!(human.matches[0].opponents, Opponents::Bots);
+    let b = PlayerHistory::build(PlayerId(2), &states, &StatsFilter::default());
+    assert_eq!(b.totals.points, 60);
+    assert_eq!(b.matches[0].kind, bot);
+}

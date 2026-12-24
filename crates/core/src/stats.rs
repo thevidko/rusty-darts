@@ -22,10 +22,12 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::dart::Dart;
-use crate::event::{PlayerId, PlayerKind};
+use crate::dart::{BOARD_ORDER, Dart};
+use crate::event::{MatchEnd, PlayerId, PlayerKind};
 use crate::totals;
 use crate::x01::{Leg, LegVisit, MatchState, darts_at_double_range};
+
+pub mod history;
 
 #[cfg(test)]
 mod tests;
@@ -176,6 +178,41 @@ impl DartTotals {
         list
     }
 
+    /// Hits per segment and ring, in board order (20, 1, 18, … clockwise
+    /// from the top) and then the bull as segment 25, whose outer bull
+    /// counts as its single and the inner bull as its double. Every segment
+    /// is listed, hit or not, so the map can be drawn as a board.
+    pub fn hit_map(&self) -> Vec<SegmentHits> {
+        let hits = |d: Dart| self.hits.get(&d).copied().unwrap_or(0);
+        let mut map: Vec<SegmentHits> = BOARD_ORDER
+            .iter()
+            .map(|&n| SegmentHits {
+                segment: n,
+                single: hits(Dart::Single(n)),
+                double: hits(Dart::Double(n)),
+                treble: hits(Dart::Treble(n)),
+            })
+            .collect();
+        map.push(SegmentHits {
+            segment: 25,
+            single: hits(Dart::OuterBull),
+            double: hits(Dart::Bull),
+            treble: 0,
+        });
+        map
+    }
+
+    /// Darts that missed the scoring area.
+    pub fn misses(&self) -> u32 {
+        self.hits.get(&Dart::Miss).copied().unwrap_or(0)
+    }
+
+    /// True when any dart was entered individually, so the dart-only
+    /// statistics have something to show.
+    pub fn has_data(&self) -> bool {
+        self.darts > 0
+    }
+
     /// Adds the darts of one visit thrown from `remaining`.
     fn add_visit(&mut self, remaining: u16, darts: &[Dart]) {
         let mut left = remaining;
@@ -202,6 +239,22 @@ impl DartTotals {
         for (dart, r) in &other.doubles {
             *self.doubles.entry(*dart).or_default() += *r;
         }
+    }
+}
+
+/// Hits on one segment of the board, by ring. For the bull (segment 25)
+/// `single` is the outer bull and `double` the inner bull.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SegmentHits {
+    pub segment: u8,
+    pub single: u32,
+    pub double: u32,
+    pub treble: u32,
+}
+
+impl SegmentHits {
+    pub fn total(&self) -> u32 {
+        self.single + self.double + self.treble
     }
 }
 
@@ -255,6 +308,8 @@ pub struct PlayerTotals {
     /// Finished matches won and lost against others. Solo and abandoned
     /// matches add nothing.
     pub matches: Record,
+    /// Matches stopped before anyone won (solo ones included).
+    pub matches_abandoned: u32,
     /// Legs won when the opponent started, out of finished legs the opponent
     /// started. Two-player matches only; otherwise nothing is added.
     pub breaks: Ratio,
@@ -282,6 +337,17 @@ impl PlayerTotals {
                 t.matches.lost += 1;
             }
         }
+        if state.closed() == Some(MatchEnd::Abandoned) && state.winner().is_none() {
+            t.matches_abandoned += 1;
+        }
+        t
+    }
+
+    /// Totals for the player at index `player` in one leg of a match with
+    /// `players` players. `matches_played` stays 0.
+    pub fn from_leg(leg: &Leg, player: usize, players: usize) -> Self {
+        let mut t = Self::default();
+        t.add_leg(leg, player, players);
         t
     }
 
@@ -384,6 +450,7 @@ impl PlayerTotals {
         };
         self.legs.merge(other.legs);
         self.matches.merge(other.matches);
+        self.matches_abandoned += other.matches_abandoned;
         self.breaks += other.breaks;
         self.dart_detail.merge(&other.dart_detail);
     }
