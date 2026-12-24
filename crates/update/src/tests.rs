@@ -1254,3 +1254,24 @@ fn signatures_from_a_real_signer_verify() {
     assert!(signature::verify_file(&ed, &file, &pq_sig, &expected).is_err());
     fs::remove_dir_all(scratch).unwrap();
 }
+
+#[test]
+fn the_embedded_public_key_is_the_maintainers_real_key() {
+    assert!(signature::parse_public_key(PUBLIC_KEY).is_some());
+    // minisign stores the key id little-endian after the 2-byte algorithm.
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut raw = Vec::new();
+    let (mut acc, mut bits) = (0u32, 0);
+    for c in PUBLIC_KEY.bytes().take_while(|&c| c != b'=') {
+        acc = (acc << 6) | ALPHABET.iter().position(|&a| a == c).unwrap() as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            raw.push((acc >> bits) as u8);
+        }
+    }
+    let mut id = raw[2..10].to_vec();
+    id.reverse();
+    let hex: String = id.iter().map(|b| format!("{b:02X}")).collect();
+    assert_eq!(hex, "B7C8EB74A9005EBD");
+}

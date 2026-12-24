@@ -46,10 +46,10 @@ pub use state::{Clock, MemoryStore, SETTINGS_KEY, State, StateStore, SystemClock
 /// The maintainer's minisign public key: the second line of
 /// `minisign.pub`. RELEASING.md explains how to make one.
 ///
-/// While this is the placeholder, the app still checks for updates and
-/// shows the notice with a link, but never downloads or installs anything.
+/// Key id B7C8EB74A9005EBD. If this were a placeholder, the app would
+/// only show the notice with a link and never download or install.
 /// Replacing it is a one-line change.
-pub const PUBLIC_KEY: &str = "REPLACE-WITH-THE-MINISIGN-PUBLIC-KEY";
+pub const PUBLIC_KEY: &str = "RWS9XgCpdOvIt6ML7ipNRyVCdKxDk75Af0d+tDtTwhvrSzXJ3LWSDlJh";
 
 /// The GitHub repository releases come from.
 pub const REPOSITORY: &str = "thevidko/rusty-darts";
