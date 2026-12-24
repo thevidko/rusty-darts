@@ -1,0 +1,12 @@
+[package]
+name = "darts-bot"
+description = "Bot players: throw simulation on a real board geometry, checkout strategy and level calibration."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+darts-core.workspace = true
+
+[lints]
+workspace = true

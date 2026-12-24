@@ -1161,6 +1161,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "darts-bot"
+version = "0.1.0"
+dependencies = [
+ "darts-core",
+]
+
+[[package]]
 name = "darts-caller"
 version = "0.1.0"
 dependencies = [
@@ -6509,6 +6516,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "darts-bot",
  "darts-caller",
  "darts-core",
  "darts-voice",
