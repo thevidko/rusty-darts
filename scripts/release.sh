@@ -185,7 +185,12 @@ else
 
     # --------------------------------------------------------- 6. tag
     step "Tag $tag and move master"
-    git tag -a "$tag" -m "Rusty Darts $version" "$sha"
+    if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
+        [[ "$(git rev-parse "$tag^{commit}")" == "$sha" ]] \
+            || die "a local tag $tag points elsewhere (git tag -d $tag)"
+    else
+        git tag -a "$tag" -m "Rusty Darts $version" "$sha"
+    fi
     # A plain push: GitHub refuses it unless it is a fast-forward, so master
     # can only ever move forward to a release commit.
     git push --quiet origin "$sha:refs/heads/master"
