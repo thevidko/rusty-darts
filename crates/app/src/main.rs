@@ -3,12 +3,16 @@
 mod app;
 mod caller;
 mod demo;
+mod demo_history;
+mod export;
 mod headless;
 mod input;
 mod layout;
 mod prefs;
 mod rust_edge;
 mod session;
+mod stats_screen;
+mod stats_view;
 mod view;
 mod visit_flow;
 mod voice;

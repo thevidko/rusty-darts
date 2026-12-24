@@ -115,6 +115,7 @@ pub struct App {
     pub caller: crate::caller::CallerHub,
     /// What voice heard for the visit being entered, shown once recorded.
     pub heard: Option<String>,
+    pub st: crate::stats_screen::StatsState,
 }
 
 /// The in-game menu (DESIGN.md "In-game menu"). Rust owns the cursor, so
@@ -187,6 +188,7 @@ impl App {
             voice: crate::voice::VoiceHub::default(),
             caller: crate::caller::CallerHub::default(),
             heard: None,
+            st: crate::stats_screen::StatsState::default(),
         }
     }
 }
@@ -1784,8 +1786,30 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
     on!(ui, shared, on_open_settings, |ui, app| open_settings(
         &ui, app
     ));
-    on!(ui, shared, on_open_statistics, |ui, _app| ui
-        .set_screen(Screen::Statistics));
+    on!(ui, shared, on_open_statistics, |ui, app| {
+        crate::stats_screen::show_statistics(&ui, app)
+    });
+    on!(ui, shared, on_st_pick, |ui, app, id| {
+        crate::stats_screen::pick(&ui, app, &id)
+    });
+    on!(ui, shared, on_st_period, |ui, app, i| {
+        crate::stats_screen::set_period(&ui, app, i)
+    });
+    on!(ui, shared, on_st_game, |ui, app, i| {
+        crate::stats_screen::set_game(&ui, app, i)
+    });
+    on!(ui, shared, on_st_opponents, |ui, app, i| {
+        crate::stats_screen::set_opponents(&ui, app, i)
+    });
+    on!(ui, shared, on_st_metric, |ui, app, i| {
+        crate::stats_screen::set_metric(&ui, app, i)
+    });
+    on!(ui, shared, on_st_export_legs, |ui, app, v| {
+        crate::stats_screen::set_export_legs(&ui, app, v)
+    });
+    on!(ui, shared, on_st_export, |ui, app| {
+        crate::stats_screen::export_csv(&ui, app)
+    });
 
     on!(ui, shared, on_nm_toggle_player, |ui, app, id| toggle_pick(
         &ui, app, &id

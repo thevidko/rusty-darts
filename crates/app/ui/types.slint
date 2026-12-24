@@ -284,3 +284,90 @@ export struct SummaryLegData {
 }
 
 export enum Screen { home, new-match, game, summary, players, settings, statistics }
+
+// Statistics screen
+export struct StatsPick {
+    id: string,
+    name: string,
+    selected: bool,
+}
+
+// A match on the progress chart: 0..1 across and down the plot.
+export struct ChartDot { x: float, y: float }
+export struct ChartTick { y: float, label: string }
+
+// One field of the dartboard hit map, as SVG commands in a -200..200 view box.
+export struct BoardCell {
+    commands: string,
+    // Hits relative to the most-hit field, 0..1.
+    shade: float,
+    hits: int,
+}
+export struct BoardLabel { x: float, y: float, text: string }
+export struct SegmentRow { segment: int, total: int, single: int, double: int, treble: int }
+export struct DoubleRow { label: string, ratio: string }
+
+export struct StatsData {
+    humans: [StatsPick],
+    bots: [StatsPick],
+    name: string,
+    period: int,
+    game: int,
+    opponents: int,
+    metric: int,
+    matches: int,
+    average: string,
+    // 0 nothing to compare, 1 up, 2 down, 3 the same.
+    change: int,
+    change-amount: string,
+    first9: string,
+    checkout: string,
+    // Legs with darts at a double known, out of all legs.
+    checkout-known: int,
+    checkout-legs: int,
+    checkout-chances: string,
+    won: int,
+    lost: int,
+    stopped: int,
+    win-ratio: string,
+    legs-won: int,
+    legs-lost: int,
+    legs-ratio: string,
+    highest-checkout: string,
+    tons-out: int,
+    s180: int,
+    s140: int,
+    s100: int,
+    s60: int,
+    best-leg: string,
+    darts-per-leg: string,
+    busts: string,
+    breaks: string,
+    best-average: string,
+    best-average-date: string,
+    best-leg-value: string,
+    best-leg-date: string,
+    best-checkout: string,
+    best-checkout-date: string,
+    best-180s: string,
+    best-180s-date: string,
+    chart-enough: bool,
+    chart-line: string,
+    chart-dots: [ChartDot],
+    chart-ticks: [ChartTick],
+    chart-last: string,
+    chart-last-y: float,
+    chart-first-date: string,
+    chart-last-date: string,
+    has-darts: bool,
+    treble-rate: string,
+    darts-entered: int,
+    misses: int,
+    board: [BoardCell],
+    board-labels: [BoardLabel],
+    top: [SegmentRow],
+    doubles: [DoubleRow],
+    export-legs: bool,
+    export-message: string,
+    export-error: bool,
+}

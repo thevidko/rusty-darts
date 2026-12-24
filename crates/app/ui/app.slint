@@ -12,13 +12,15 @@ import {
     PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
     BannerData, BannerKind, StatRow, RecentRow, PickPlayer, PlayerRow,
     SummaryPlayerData, SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
-    MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome
+    MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome,
+    StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow
 } from "types.slint";
 
 export { Theme, Strings, PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
     BannerData, BannerKind, StatRow, RecentRow, PickPlayer, PlayerRow, SummaryPlayerData,
     SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
-    MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome }
+    MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome,
+    StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow }
 
 export component AppWindow inherits Window {
     title: Strings.app-title;
@@ -183,6 +185,14 @@ export component AppWindow inherits Window {
 
     // Statistics
     in property <bool> has-matches;
+    in property <StatsData> st-data;
+    callback st-pick(string);
+    callback st-period(int);
+    callback st-game(int);
+    callback st-opponents(int);
+    callback st-metric(int);
+    callback st-export-legs(bool);
+    callback st-export();
 
     if root.screen == Screen.home: HomeScreen {
         open-matches: root.open-matches;
@@ -336,6 +346,14 @@ export component AppWindow inherits Window {
 
     if root.screen == Screen.statistics: StatisticsScreen {
         has-matches: root.has-matches;
+        data: root.st-data;
+        pick(id) => { root.st-pick(id); }
+        set-period(i) => { root.st-period(i); }
+        set-game(i) => { root.st-game(i); }
+        set-opponents(i) => { root.st-opponents(i); }
+        set-metric(i) => { root.st-metric(i); }
+        set-export-legs(v) => { root.st-export-legs(v); }
+        export-csv => { root.st-export(); }
         back => { root.go-home(); }
         new-match => { root.new-match(); }
         init => { self.focus-primary(); }

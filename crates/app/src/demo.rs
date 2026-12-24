@@ -48,6 +48,12 @@ pub const SCREENS: &[&str] = &[
     "players",
     "settings",
     "statistics",
+    "statistics-empty",
+    "statistics-none",
+    "statistics-one",
+    "statistics-long-name",
+    "statistics-checkout",
+    "statistics-exported",
     "about",
     "mic-starting",
     "mic-listening",
@@ -474,9 +480,49 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
             app::refresh_players(ui, &mut a);
         }
         "settings" => ui.set_screen(Screen::Settings),
-        "statistics" => {
-            app::show_home(ui, &mut shared.borrow_mut());
-            ui.set_screen(Screen::Statistics);
+        "statistics"
+        | "statistics-checkout"
+        | "statistics-long-name"
+        | "statistics-one"
+        | "statistics-exported" => {
+            let mut a = shared.borrow_mut();
+            let first = if screen == "statistics-long-name" {
+                LONG_NAME
+            } else {
+                NAMES[0]
+            };
+            let ids = add_players(&mut a, &[first, NAMES[1], NAMES[2]]);
+            let mut rng = crate::rust_edge::SplitMix64::new(7);
+            let n = if screen == "statistics-one" { 1 } else { 100 };
+            let plans = crate::demo_history::history_plans(
+                (ids[0], first.to_owned()),
+                (ids[1], NAMES[1].to_owned()),
+                n,
+                80,
+                if n == 1 { 0 } else { 12 },
+                now(),
+                &mut rng,
+            );
+            crate::demo_history::seed(&a.store, &plans, &mut rng)?;
+            a.st.period = crate::stats_view::Period::Quarter;
+            if screen == "statistics-checkout" {
+                a.st.metric = crate::stats_view::Metric::Checkout;
+            }
+            crate::stats_screen::show_statistics(ui, &mut a);
+            if screen == "statistics-exported" {
+                // Writes a real file to the export folder (set
+                // XDG_DOCUMENTS_DIR to a scratch folder).
+                a.st.export_legs = true;
+                crate::stats_screen::export_csv(ui, &mut a);
+            }
+        }
+        "statistics-empty" => {
+            crate::stats_screen::show_statistics(ui, &mut shared.borrow_mut());
+        }
+        "statistics-none" => {
+            let mut a = shared.borrow_mut();
+            add_players(&mut a, &[NAMES[0], NAMES[1]]);
+            crate::stats_screen::show_statistics(ui, &mut a);
         }
         "about" => {
             ui.set_screen(Screen::Settings);

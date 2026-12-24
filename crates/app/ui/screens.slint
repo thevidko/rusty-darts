@@ -9,7 +9,7 @@ import {
 } from "widgets.slint";
 import {
     RecentRow, PickPlayer, PlayerRow, SummaryPlayerData, SummaryLegData, StatChoice, StatKind,
-    MicData, MicKind, ChoiceItem, TestData, TestOutcome
+    MicData, MicKind, ChoiceItem, TestData, TestOutcome, StatsData, StatsPick, BoardCell, BoardLabel
 } from "types.slint";
 
 // A centred content column that scrolls when the window is short.
@@ -1042,25 +1042,511 @@ export component SettingsScreen inherits Page {
     }
 }
 
+// A figure on the statistics screen: the value, then what it is.
+component Figure inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <string> note;
+    in property <length> value-size: Theme.size-title;
+    spacing: Theme.s4;
+    alignment: start;
+    horizontal-stretch: 1;
+    // Equal columns: the row shares its width out evenly.
+    preferred-width: 1px;
+    Text {
+        text: root.value;
+        font-size: root.value-size;
+        font-weight: Theme.semibold;
+        color: Theme.text;
+        overflow: elide;
+    }
+    Text {
+        text: root.label;
+        font-size: Theme.size-small;
+        color: Theme.text-muted;
+        overflow: elide;
+    }
+    if root.note != "": Text {
+        text: root.note;
+        font-size: Theme.size-small;
+        color: Theme.text-muted;
+        wrap: word-wrap;
+    }
+}
+
+// Players to pick, in one row that scrolls sideways when it is too long.
+component PickRow inherits Flickable {
+    in property <[StatsPick]> picks;
+    callback pick(string);
+    height: Theme.control-height + 2 * Theme.focus-width + 2 * Theme.focus-gap;
+    content-width: Math.max(self.width, row.preferred-width);
+    row := HorizontalLayout {
+        spacing: Theme.s8;
+        alignment: start;
+        padding: Theme.focus-width + Theme.focus-gap;
+        for p in root.picks: Button {
+            text: p.name;
+            selected: p.selected;
+            max-width: 260px;
+            accessible-checked: p.selected;
+            clicked => { root.pick(p.id); }
+        }
+    }
+}
+
+// One metric over matches: a dot per match, the rolling value as a line,
+// labelled directly at its end.
+component ProgressChart inherits Rectangle {
+    in property <StatsData> data;
+    property <length> pad-l: 44px;
+    property <length> pad-r: 72px;
+    property <length> pad-t: Theme.s12;
+    property <length> pad-b: 32px;
+    property <length> pw: self.width - self.pad-l - self.pad-r;
+    property <length> ph: self.height - self.pad-t - self.pad-b;
+    height: 300px;
+    for t in root.data.chart-ticks: Rectangle {
+        x: root.pad-l;
+        y: root.pad-t + t.y * root.ph;
+        width: root.pw;
+        height: 1px;
+        background: Theme.plate;
+    }
+    for t in root.data.chart-ticks: Text {
+        x: 0;
+        y: root.pad-t + t.y * root.ph - 10px;
+        width: root.pad-l - Theme.s8;
+        height: 20px;
+        text: t.label;
+        font-size: Theme.size-small;
+        color: Theme.text-muted;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    for d in root.data.chart-dots: Rectangle {
+        x: root.pad-l + d.x * root.pw - 4px;
+        y: root.pad-t + d.y * root.ph - 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.text-muted;
+    }
+    Path {
+        x: root.pad-l;
+        y: root.pad-t;
+        width: root.pw;
+        height: root.ph;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 1000;
+        viewbox-height: 1000;
+        fit: fill;
+        commands: root.data.chart-line;
+        stroke: Theme.text;
+        stroke-width: 3px;
+        fill: transparent;
+    }
+    Text {
+        x: root.pad-l + root.pw + Theme.s12;
+        y: root.pad-t + root.data.chart-last-y * root.ph - 14px;
+        height: 28px;
+        text: root.data.chart-last;
+        font-size: Theme.size-large;
+        font-weight: Theme.semibold;
+        color: Theme.text;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.pad-l;
+        y: root.height - 22px;
+        text: root.data.chart-first-date;
+        font-size: Theme.size-small;
+        color: Theme.text-muted;
+    }
+    Text {
+        x: root.pad-l + root.pw - 240px;
+        y: root.height - 22px;
+        width: 240px;
+        text: root.data.chart-last-date;
+        font-size: Theme.size-small;
+        color: Theme.text-muted;
+        horizontal-alignment: right;
+    }
+}
+
+// The hit map drawn as a board: a stronger field means more hits.
+component HitBoard inherits Rectangle {
+    in property <[BoardCell]> cells;
+    in property <[BoardLabel]> labels;
+    for c in root.cells: Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-x: -200;
+        viewbox-y: -200;
+        viewbox-width: 400;
+        viewbox-height: 400;
+        commands: c.commands;
+        fill: c.hits > 0 ? Theme.plate.mix(Theme.text, 0.8 - 0.8 * c.shade) : Theme.plate;
+        stroke: Theme.steel;
+        stroke-width: 1px;
+    }
+    for l in root.labels: Text {
+        x: l.x * root.width - 14px;
+        y: l.y * root.height - 10px;
+        width: 28px;
+        height: 20px;
+        text: l.text;
+        font-size: Theme.size-small;
+        color: Theme.text-muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 export component StatisticsScreen inherits Page {
     in property <bool> has-matches;
+    in property <StatsData> data;
     callback back();
     callback new-match();
-    public function focus-primary() { action.grab-focus(); }
+    callback pick(string);
+    callback set-period(int);
+    callback set-game(int);
+    callback set-opponents(int);
+    callback set-metric(int);
+    callback set-export-legs(bool);
+    callback export-csv();
+    property <bool> narrow: root.width < 1100px;
+    // Smaller figures when four in a row would not fit "37% (118/322)".
+    property <length> figure-size: root.width < 1000px ? Theme.size-large : Theme.size-title;
+    property <bool> has-player: root.data.humans.length + root.data.bots.length > 0;
+    public function focus-primary() {
+        if root.has-player && root.data.matches > 0 { export-button.grab-focus(); } else { action.grab-focus(); }
+    }
+    column-width: 1040px;
     escape => { root.back(); }
     ScreenHeader {
         title: Strings.stats-title;
         back-text: Strings.back;
         back => { root.back(); }
     }
-    Body { text: root.has-matches ? Strings.stats-coming : Strings.no-matches; }
+
+    if !root.has-player: Body { text: Strings.no-stats-players; }
+    if root.data.humans.length > 0: PickRow {
+        picks: root.data.humans;
+        pick(id) => { root.pick(id); }
+    }
+    if root.data.bots.length > 0: HorizontalLayout {
+        spacing: Theme.s12;
+        Muted {
+            text: Strings.stats-bots;
+            vertical-alignment: center;
+            wrap: no-wrap;
+            horizontal-stretch: 0;
+        }
+        PickRow {
+            picks: root.data.bots;
+            pick(id) => { root.pick(id); }
+        }
+    }
+
+    // Filters: one row when there is room, else two.
+    if root.has-player && !root.narrow: HorizontalLayout {
+        spacing: Theme.s20;
+        alignment: start;
+        Segmented {
+            options: Strings.period-options;
+            current: root.data.period;
+            chosen(i) => { root.set-period(i); }
+        }
+        Segmented {
+            options: Strings.game-options;
+            current: root.data.game;
+            chosen(i) => { root.set-game(i); }
+        }
+        Segmented {
+            options: Strings.opponent-options;
+            current: root.data.opponents;
+            chosen(i) => { root.set-opponents(i); }
+        }
+    }
+    if root.has-player && root.narrow: VerticalLayout {
+        spacing: Theme.s8;
+        Segmented {
+            options: Strings.period-options;
+            current: root.data.period;
+            chosen(i) => { root.set-period(i); }
+        }
+        HorizontalLayout {
+            spacing: Theme.s20;
+            alignment: start;
+            Segmented {
+                options: Strings.game-options;
+                current: root.data.game;
+                chosen(i) => { root.set-game(i); }
+            }
+            Segmented {
+                options: Strings.opponent-options;
+                current: root.data.opponents;
+                chosen(i) => { root.set-opponents(i); }
+            }
+        }
+    }
+
+    if root.has-player && root.data.matches == 0: Body {
+        text: root.has-matches ? Strings.no-stats-matches : Strings.no-matches;
+    }
     HorizontalLayout {
         alignment: start;
+        visible: !root.has-player || root.data.matches == 0;
+        height: self.visible ? self.preferred-height : 0;
         action := Button {
             text: Strings.new-match;
             kind: ButtonKind.primary;
             clicked => { root.new-match(); }
         }
+    }
+
+    // The answer first: the average and how it moved.
+    if root.data.matches > 0: VerticalLayout {
+        spacing: Theme.s4;
+        padding-top: Theme.s12;
+        HorizontalLayout {
+            spacing: Theme.s12;
+            alignment: start;
+            Text {
+                text: root.data.average;
+                font-family: Theme.score-family;
+                font-weight: Theme.extrabold;
+                font-size: 96px;
+                color: Theme.text;
+                vertical-alignment: bottom;
+            }
+            VerticalLayout {
+                alignment: end;
+                padding-bottom: Theme.s12;
+                Text {
+                    text: Strings.three-dart-average;
+                    font-size: Theme.size-large;
+                    font-weight: Theme.semibold;
+                    color: Theme.text;
+                }
+                Text {
+                    text: Strings.matches-n(root.data.matches);
+                    font-size: Theme.size-body;
+                    color: Theme.text-muted;
+                }
+            }
+        }
+        Body {
+            text: root.data.change == 0 ? (root.data.period < 4 ? Strings.no-previous : "")
+                : Strings.change-text(root.data.change, root.data.change-amount, root.data.period);
+            color: Theme.text-muted;
+            visible: self.text != "";
+        }
+    }
+
+    if root.data.matches > 0: VerticalLayout {
+        spacing: Theme.s12;
+        Segmented {
+            options: Strings.metric-options;
+            current: root.data.metric;
+            chosen(i) => { root.set-metric(i); }
+        }
+        if root.data.chart-enough: ProgressChart { data: root.data; }
+        if root.data.chart-enough: Muted { text: Strings.chart-hint; }
+        if !root.data.chart-enough: Rectangle {
+            height: 120px;
+            background: Theme.plate;
+            border-radius: Theme.radius;
+            Body {
+                x: Theme.s20;
+                width: parent.width - 2 * Theme.s20;
+                text: root.data.metric == 2 && root.data.matches > 1 ? Strings.chart-checkout-unknown : Strings.chart-one;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    if root.data.matches > 0: HorizontalLayout {
+        spacing: Theme.s20;
+        padding-top: Theme.s12;
+        Figure { value-size: root.figure-size;
+            label: Strings.stat-first9;
+            value: root.data.first9;
+        }
+        Figure { value-size: root.figure-size;
+            label: Strings.checkout-pct;
+            value: root.data.checkout;
+            note: root.data.checkout-legs == 0 ? ""
+                : root.data.checkout-known == 0 ? Strings.checkout-off
+                : root.data.checkout-known < root.data.checkout-legs ? Strings.checkout-coverage(root.data.checkout-known, root.data.checkout-legs)
+                : root.data.checkout == "—" ? Strings.no-double-darts
+                : "";
+        }
+        Figure { value-size: root.figure-size;
+            label: Strings.matches-won;
+            value: root.data.win-ratio;
+            note: root.data.stopped > 0 ? Strings.stopped-n(root.data.stopped) : "";
+        }
+        Figure { value-size: root.figure-size;
+            label: Strings.legs-won;
+            value: root.data.legs-ratio;
+        }
+    }
+
+    if root.data.matches > 0: SectionTitle { text: Strings.scoring; }
+    if root.data.matches > 0: HorizontalLayout {
+        spacing: Theme.s20;
+        Figure { value-size: root.figure-size; label: Strings.band-180; value: root.data.s180; }
+        Figure { value-size: root.figure-size; label: Strings.band-140; value: root.data.s140; }
+        Figure { value-size: root.figure-size; label: Strings.band-100; value: root.data.s100; }
+        Figure { value-size: root.figure-size; label: Strings.band-60; value: root.data.s60; }
+    }
+
+    if root.data.matches > 0: SectionTitle { text: Strings.finishing; }
+    if root.data.matches > 0: HorizontalLayout {
+        spacing: Theme.s20;
+        Figure { value-size: root.figure-size; label: Strings.stat-highest-checkout; value: root.data.highest-checkout; }
+        Figure { value-size: root.figure-size; label: Strings.tons-out; value: root.data.tons-out; }
+        Figure { value-size: root.figure-size; label: Strings.best-leg; value: root.data.best-leg; }
+        Figure { value-size: root.figure-size; label: Strings.darts-per-leg; value: root.data.darts-per-leg; }
+    }
+    if root.data.matches > 0: HorizontalLayout {
+        spacing: Theme.s20;
+        Figure { value-size: root.figure-size; label: Strings.busts; value: root.data.busts; }
+        Figure { value-size: root.figure-size; label: Strings.breaks; value: root.data.breaks; }
+        Figure { value-size: root.figure-size; label: Strings.checkout-chances-label; value: root.data.checkout-chances; }
+        Figure { value-size: root.figure-size; }
+    }
+
+    if root.data.matches > 0: SectionTitle { text: Strings.personal-bests; }
+    if root.data.matches > 0: HorizontalLayout {
+        spacing: Theme.s20;
+        Figure { value-size: root.figure-size;
+            label: Strings.best-average;
+            value: root.data.best-average != "" ? root.data.best-average : "—";
+            note: root.data.best-average != "" ? root.data.best-average-date : Strings.not-yet;
+        }
+        Figure { value-size: root.figure-size;
+            label: Strings.best-leg;
+            value: root.data.best-leg-value != "" ? Strings.darts-count(root.data.best-leg-value) : "—";
+            note: root.data.best-leg-value != "" ? root.data.best-leg-date : Strings.not-yet;
+        }
+        Figure { value-size: root.figure-size;
+            label: Strings.stat-highest-checkout;
+            value: root.data.best-checkout != "" ? root.data.best-checkout : "—";
+            note: root.data.best-checkout != "" ? root.data.best-checkout-date : Strings.not-yet;
+        }
+        Figure { value-size: root.figure-size;
+            label: Strings.most-180s;
+            value: root.data.best-180s != "" ? root.data.best-180s : "—";
+            note: root.data.best-180s != "" ? root.data.best-180s-date : Strings.not-yet;
+        }
+    }
+
+    // Only with darts entered one by one.
+    if root.data.matches > 0 && root.data.has-darts: SectionTitle { text: Strings.dart-detail; }
+    if root.data.matches > 0 && root.data.has-darts: Muted { text: Strings.dart-detail-hint(root.data.darts-entered); }
+    if root.data.matches > 0 && root.data.has-darts: HorizontalLayout {
+        spacing: Theme.s32;
+        alignment: start;
+        HitBoard {
+            width: Math.min(360px, (root.width - 2 * Theme.s32) * 0.45);
+            height: self.width;
+            cells: root.data.board;
+            labels: root.data.board-labels;
+        }
+        VerticalLayout {
+            spacing: Theme.s12;
+            alignment: start;
+            horizontal-stretch: 1;
+            Figure { value-size: root.figure-size;
+                label: Strings.treble-rate;
+                value: root.data.treble-rate;
+                note: Strings.misses-n(root.data.misses);
+            }
+            Text {
+                text: Strings.most-hit;
+                font-size: Theme.size-body;
+                font-weight: Theme.semibold;
+                color: Theme.text;
+            }
+            for r in root.data.top: HorizontalLayout {
+                spacing: Theme.s12;
+                Text {
+                    width: 48px;
+                    text: Strings.segment-name(r.segment);
+                    font-size: Theme.size-body;
+                    font-weight: Theme.semibold;
+                    color: Theme.text;
+                }
+                Text {
+                    width: 64px;
+                    text: r.total;
+                    font-size: Theme.size-body;
+                    color: Theme.text;
+                    horizontal-alignment: right;
+                }
+                Text {
+                    text: Strings.rings(r.treble, r.double, r.single, r.segment == 25);
+                    font-size: Theme.size-small;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+            if root.data.doubles.length > 0: Text {
+                text: Strings.per-double;
+                font-size: Theme.size-body;
+                font-weight: Theme.semibold;
+                color: Theme.text;
+            }
+            for d in root.data.doubles: HorizontalLayout {
+                spacing: Theme.s12;
+                Text {
+                    width: 48px;
+                    text: d.label;
+                    font-size: Theme.size-body;
+                    font-weight: Theme.semibold;
+                    color: Theme.text;
+                }
+                Text {
+                    text: d.ratio;
+                    font-size: Theme.size-body;
+                    color: Theme.text;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+    }
+
+    if root.data.matches > 0: SectionTitle { text: Strings.export; }
+    if root.data.matches > 0: Muted { text: Strings.export-hint; }
+    if root.data.matches > 0: Toggle {
+        label: Strings.export-legs;
+        checked: root.data.export-legs;
+        on-text: Strings.on;
+        off-text: Strings.off;
+        toggled(v) => { root.set-export-legs(v); }
+    }
+    HorizontalLayout {
+        alignment: start;
+        visible: root.data.matches > 0;
+        height: self.visible ? self.preferred-height : 0;
+        export-button := Button {
+            text: Strings.export-csv;
+            clicked => { root.export-csv(); }
+        }
+    }
+    if root.data.export-message != "": Text {
+        text: root.data.export-message;
+        font-size: Theme.size-body;
+        color: root.data.export-error ? Theme.alarm : Theme.text;
+        wrap: word-wrap;
     }
 }
 

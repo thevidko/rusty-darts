@@ -340,7 +340,68 @@ export global Strings {
 
     // Statistics screen
     out property <string> stats-title: "Statistics";
-    out property <string> stats-coming: "Charts and trends come in a later version. Every match you play is saved, so your history will be there.";
+    out property <string> stats-bots: "Bots";
+    out property <[string]> period-options: ["7 days", "30 days", "90 days", "Year", "All time"];
+    out property <[string]> game-options: ["Any game", "301", "501", "701"];
+    out property <[string]> opponent-options: ["Anyone", "Humans", "Bots", "Alone"];
+    out property <[string]> metric-options: ["Average", "First 9", "Checkout %"];
+    out property <string> no-stats-players: "No players yet. Add players and play a match, and your statistics show up here.";
+    out property <string> no-stats-matches: "No matches for these filters. Try a longer period or any game.";
+    out property <string> three-dart-average: "3-dart average";
+    public pure function matches-n(n: int) -> string { n == 1 ? "1 match" : n + " matches" }
+    public pure function change-text(dir: int, amount: string, period: int) -> string {
+        (dir == 1 ? "Up " + amount + " on the previous "
+            : dir == 2 ? "Down " + amount + " on the previous "
+            : "The same as the previous ")
+        + (period == 0 ? "7 days" : period == 1 ? "30 days" : period == 2 ? "90 days" : "year")
+    }
+    out property <string> no-previous: "Nothing to compare with in the period before.";
+    out property <string> chart-one: "One match so far. Play another to see a trend.";
+    out property <string> chart-checkout-unknown: "Checkout % needs darts at a double. Turn on “Ask about darts at a double” to see this.";
+    out property <string> chart-hint: "Dots are matches; the line is the last 5 matches together.";
+    out property <string> checkout-pct: "Checkout %";
+    public pure function checkout-coverage(known: int, all: int) -> string { "from " + known + " of " + all + " legs" }
+    out property <string> no-double-darts: "No dart at a double yet.";
+    out property <string> checkout-off: "Turn on double tracking to see this.";
+    out property <string> checkout-chances-label: "Checkout chances taken";
+    out property <string> matches-won: "Matches won";
+    public pure function stopped-n(n: int) -> string { n == 1 ? "1 stopped" : n + " stopped" }
+    out property <string> legs-won: "Legs won";
+    out property <string> scoring: "Scoring";
+    out property <string> band-180: "180s";
+    out property <string> band-140: "140+";
+    out property <string> band-100: "100+";
+    out property <string> band-60: "60+";
+    out property <string> finishing: "Legs and finishing";
+    out property <string> tons-out: "100+ checkouts";
+    out property <string> best-leg: "Best leg";
+    out property <string> darts-per-leg: "Darts per leg";
+    out property <string> busts: "Busts";
+    out property <string> breaks: "Breaks";
+    out property <string> personal-bests: "Personal bests";
+    out property <string> best-average: "Best match average";
+    out property <string> most-180s: "Most 180s in a match";
+    public pure function darts-count(n: string) -> string { n + " darts" }
+    out property <string> not-yet: "Not yet";
+    out property <string> dart-detail: "Dart by dart";
+    public pure function dart-detail-hint(n: int) -> string { "From " + n + " darts entered one by one." }
+    out property <string> treble-rate: "Trebles hit";
+    out property <string> most-hit: "Most hit";
+    out property <string> bull: "Bull";
+    public pure function segment-name(n: int) -> string { n == 25 ? "Bull" : "" + n }
+    public pure function hits-n(n: int) -> string { n == 1 ? "1 hit" : n + " hits" }
+    public pure function rings(t: int, d: int, s: int, bull: bool) -> string {
+        bull ? "bull " + d + " · outer " + s
+            : "treble " + t + " · double " + d + " · single " + s
+    }
+    out property <string> per-double: "Doubles";
+    public pure function misses-n(n: int) -> string { n == 1 ? "1 miss" : n + " misses" }
+    out property <string> export: "Export";
+    out property <string> export-csv: "Export CSV";
+    out property <string> export-legs: "Add a row per leg";
+    out property <string> export-hint: "A spreadsheet file of the matches shown, with these filters.";
+    public pure function exported-to(path: string) -> string { "Saved to " + path }
+    public pure function export-failed(why: string) -> string { "Could not save the file: " + why }
 
     // About
     out property <string> about-title: "About Rusty Darts";
