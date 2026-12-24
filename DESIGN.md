@@ -4,11 +4,11 @@ This file is binding for everything the user sees and hears. Game rules, data an
 
 ## The idea
 
-Players start a leg as clean steel and rust their way down to zero.
+Blue-grey steel with one warm accent: rust. The steel is the calm surface; rust is the brand and marks what matters now: who is throwing, the current tab, a won leg.
 
-Each player has a panel of blue-grey steel. As their score falls, rust climbs the panel from the bottom. At 501 the panel is bare. At zero it is completely rusted. From across the room, you can see who is ahead before you read a number.
+The game screen comes in **styles** (Settings › Appearance › Game screen style). The default, **Cards**, shows each player as a clearly delimited card; the thrower's card is framed in rust. **Scoreboard** is a board of large numbers with a rust underline under the thrower. **Rust (classic)** is the original idea: players start a leg as clean steel and rust their way down to zero, the rust climbing each panel as its score falls. More styles can be added (see "Game screen styles").
 
-This **rust level** is the one bold element. Everything around it stays quiet: flat surfaces, plain type, few controls.
+Everything else stays quiet: flat surfaces, plain type, few controls.
 
 The name is about metal and about being out of practice. Do not use Rust language logos, gears or crabs. No pub clichés either: no wood, chalk, beer or neon.
 
@@ -17,7 +17,7 @@ The name is about metal and about being out of practice. Do not use Rust languag
 1. **Two distances.** During play, the user stands 2.37 m away with darts in hand. In menus, they sit at a keyboard. Design the game screen for the first and the other screens for the second.
 2. **One question at a time.** The game screen answers: whose turn, how many left, what to aim at. Everything else waits.
 3. **Always show what was heard.** Voice input is only trustworthy when the user sees the result and knows how to undo it.
-4. **Rust means progress.** The rust fill appears only for points scored in a leg. Never use it for buttons, errors or decoration.
+4. **Rust is the accent.** Use `accent` (the rust edge) for one thing at a time: the thrower's frame, tag or underline, the current tab, the brand. Never for errors or decoration. A score-driven rust fill appears only in the Rust (classic) style, and only for points scored in a leg. (Changed with the user: the score-driven fill did not look good, so it is no longer the default.)
 5. **Hands are optional.** A match can be played from start to finish without touching the computer.
 
 ## Color
@@ -34,6 +34,11 @@ Define these as tokens in `theme.slint`. No raw color values elsewhere.
 | `rust-edge` | `#E8834A` | `#A8431D` | the thin edge on top of the fill |
 | `verdigris` | `#6CC2AC` | `#1C6354` | microphone listening, confirmed, selected |
 | `alarm` | `#FFB3A7` | `#96201B` | errors and busts, always with an icon or word |
+| `accent` | = `rust-edge` | = `rust-edge` | the brand accent: thrower's frame, tag and underline, current tab (graphics) |
+| `on-accent` | = `steel` | = `steel` | text on an `accent` fill (the “Throwing” tag), 5:1 in both themes |
+| `slate` | `#122127` | `#B7C4C3` | the board behind the Scoreboard style's cells |
+| `card-line` | `text` at 12% | `text` at 12% | hairline around a card that is not throwing |
+| `card-idle` | `plate`/`steel` mix | `plate`/`steel` mix | a card that is not throwing sinks back a little |
 
 - `text` is readable on both `steel` and `rust`, so numerals keep one color while the rust passes behind them. All text pairs above reach at least 4.5:1.
 - Never put `text-muted`, `verdigris` or `alarm` on `rust`. Use `text` there.
@@ -67,7 +72,7 @@ Other screens use fixed sizes: 14, 16, 20, 28 and 44 px, with 16 px for body tex
 ## Layout and shape
 
 - Spacing steps: 4, 8, 12, 20, 32, 52 px.
-- Player panels run edge to edge, with square corners and no gap or shadow. They are the scene, not cards.
+- Player panels follow the game screen style: Cards have a gutter (1.8% of the window height, 8–32 px) around and between them and a radius of 2% (10–36 px); the Scoreboard a thin gutter (3–12 px) and 3 px corners; Rust (classic) runs edge to edge with square corners. No shadows in any style.
 - Buttons and inputs have a 4 px radius. Dialogs have square corners.
 - Separate content with space or a change of surface, not with boxes around everything.
 - Left-align text and right-align numbers in tables.
@@ -95,12 +100,29 @@ Two players:
 
 (Shaded areas are rust. The diagram shows position, not exact fill height.)
 
-- Rust height = (starting score − remaining) / starting score.
+- The diagram shows the classic style. In Cards and Scoreboard the panels are cards with gaps; positions and sizes are the same.
+- Rust height (classic style only) = (starting score − remaining) / starting score.
 - The active player's panel is about 70% of the width. On a change of turn, the widths swap. Players keep their side.
-- The active player is shown by panel width, score size and the checkout route, so color is never the only cue.
+- The active player is shown by panel width, score size and the checkout route, so color is never the only cue. Cards and Scoreboard add a rust frame (Cards) or bar across the top (Scoreboard) and a “Throwing” tag with an arrow before the name; the tag stays until the turn swaps and goes at the middle of the swap.
 - Show the checkout route only when one exists. The next dart is full strength; later darts are at 70% opacity. Without a route, leave the space empty.
 - Averages are quiet. Extra statistics open with `S` and close by themselves on the next visit.
 - **Panel statistics are configurable** in Settings › Game: choose which quiet figures each panel shows, for example match average, leg average, first 9, last visit, darts thrown in the leg, visit (round) number, checkout %. Default: last visit, match average, darts thrown. They stay at the quiet size and are dropped first in narrow windows.
+
+### Game screen styles
+
+Settings › Appearance › “Game screen style”, saved as `appearance.game_style` (`cards`, `scoreboard`, `rust`; an unknown value falls back to Cards). Each choice shows a miniature of the style. The game is the same in every style: sizes, the counting score, the sequence of a visit and its moments, input, the keypad, the menu, questions, the voice strip and bot darts. Only the surfaces and the turn and moment decorations differ.
+
+| | Cards (default) | Scoreboard | Rust (classic) |
+|---|---|---|---|
+| Behind the players | `steel` | `slate` | `steel` |
+| A player | a `plate` card; not throwing: `card-idle` with a `card-line` hairline | a `steel` cell; the name row on a `plate` band | a `steel` panel, edge to edge |
+| Thrower | `accent` frame (8.5% of the name size, 3–10 px) and a pill “▶ Throwing” tag | `accent` bar across the top, a square “▶ Throwing” tag and a rust underline under the score (the eaten edge as a stroke) | a `text` bar across the top |
+| Extra | — | this leg's last five visits as small plates beside the figures, newest on the right (“B” in `alarm` for a bust) | the rust level |
+| 180 | the frame flares and an `accent` ring bursts out from the middle with the number | the bar flares, the same ring | as before |
+| Bust | shake and the word; the card tints towards `alarm` and its frame turns `alarm` while the word shows | the same with the bar | the rust jumps and falls back |
+| Leg won | the card turns to `rust` with the words and the flakes, and lets go with them | the same | rust fills the panel |
+
+How it is built: `GameStyle` in `types.slint`, the style tokens in `ui/styles.slint` (`GameStyles`: backdrop, surface, gutter, radius, frame, and which decorations a style has), read by `PlayerPanel` and `GameScreen` in `game.slint`. A new style is a value in `GameStyle` and `prefs::GameStyle`, its name and line in `strings.slint`, its tokens in `styles.slint` and, only if it needs one, a decoration of its own in `PlayerPanel`.
 
 ### Bot turns
 
@@ -182,10 +204,10 @@ One visit plays one sequence, one step after another: the visit is recorded, the
 |---|---|
 | Score recorded | the remaining score counts down from the old value to the new one, 420 ms, fast at first and slowing into place; the rust rises with it and settles with a small overshoot |
 | Turn change | after a beat of 100 ms once the visit's sequence is over, the panel widths swap with a soft spring, 260 ms; the new active score grows into place |
-| Bust | the panel shakes briefly, the rust jumps to the top and falls back (650 ms); the word “Bust” drops in, holds and fades out by 900 ms |
+| Bust | the panel shakes briefly, the rust jumps to the top and falls back (650 ms; Cards and Scoreboard: the card tints towards `alarm` and its frame or bar turns `alarm` instead); the word “Bust” drops in, holds and fades out by 900 ms |
 | Undo | the number counts back up and the rust falls back, 220 ms; the turn swaps back at once |
-| 180 | “180” bursts in edge to edge with a bounce and holds; from 900 ms it shrinks towards the score's place and fades out completely (240 ms); only then the score fades in, counts down and the rust rises, done at 1560 ms. The two numbers never overlap |
-| Leg won | rust fills the panel and the words drop in; small rust flakes fall off as it holds; at 1220 ms the words fade, the rust falls away to bare steel (450 ms) and the new leg's scores fade in. The other panels keep the last leg's score and rust until then, and clear with it |
+| 180 | (Cards and Scoreboard: the frame or bar flares and an `accent` ring bursts out from the middle, 40–660 ms.) “180” bursts in edge to edge with a bounce and holds; from 900 ms it shrinks towards the score's place and fades out completely (240 ms); only then the score fades in, counts down and the rust rises, done at 1560 ms. The two numbers never overlap |
+| Leg won | rust fills the panel (in Cards and Scoreboard: the card turns to rust) and the words drop in; small rust flakes fall off as it holds; at 1220 ms the words fade (250 ms), the rust falls away to bare steel (450 ms) and, once the words have gone, the new leg's scores fade in. The other panels keep the last leg's score and rust until then, and clear with it |
 | Match won | as a won leg; the words stay until the summary opens at 2400 ms |
 | Typed or tapped digit | the digit pops into the voice strip |
 
@@ -195,9 +217,16 @@ The final number is always readable within the animation time; the counting neve
 
 ## Other screens
 
-**Home.** Unfinished matches come first, as a list, the most recently played on top. Each row shows the game and players (“501 · Jiří vs Honza”), where it stands (“Leg 2 · 141 – 256 · legs 1–0”) and when it was last played, with “Continue” and a quiet “Discard”. Discard asks in the row (“End this match? It stays in your history as stopped.” with “End match” and “Keep”) and then ends the match as stopped; nothing is deleted. More than three rows scroll inside the list, so the page stays calm at 800 × 600. With no unfinished match the list and its title are not shown. Keyboard focus starts on the first “Continue”.
+**Home.** Built around the **main profile**: the player who owns this copy of the app, saved as the setting `profile.main` (the player ID as a 32-digit hex string, as everywhere else; the first-run wizard sets it too). Top to bottom:
 
-Then one large primary action: “Play again” with the last setup, or “New match” on first run. Below it, a short list of recent finished matches.
+- The wordmark (`wordmark-dark.svg` in the dark theme, `wordmark-light.svg` in the light one), with quiet Statistics, Players and Settings on the right.
+- **The profile card** on `plate`: the name (28 px, elided), then the 3-dart average over the last 30 days in the score face with “N matches” below (“No matches in the last 30 days”, average “—”), the form of the last five results against others as letters on plates (a win “W” filled in `text`, a loss “L” outlined, oldest first; stopped and solo matches are left out; “No results yet”), and the best checkout of all time (“—” when none).
+- **No main profile:** in the card's place a calm outlined plate asks “Who are you?” with “Pick your player, and Home shows your average, form and best checkout.”, the human players as buttons, and “Or add yourself:” with a name field and “That's me”. Picking or adding sets the main profile; it can be changed later on Players (“Set as main profile”; the main profile's row says “Main profile”).
+- **Actions:** one large primary “Play again” with the last setup (“New match” when there is none), “New match”, and with a main profile “Quick game vs Loose · 60” with the bot's badge: 501 against the bot level nearest the profile's average (the last 30 days, else all time; Stiff · 45 without an average; a tie goes to the weaker bot), in the last setup's legs and sets. The last setup's line is below.
+- **Unfinished matches** as before: each row shows the game and players (“501 · Jiří vs Honza”), where it stands (“Leg 2 · 141 – 256 · legs 1–0”) and when it was last played, with “Continue” and a quiet “Discard”. Discard asks in the row (“End this match? It stays in your history as stopped.” with “End match” and “Keep”) and then ends the match as stopped; nothing is deleted. More than three rows scroll inside the list. With none, the list and its title are not shown. Keyboard focus starts on the first “Continue”, else on the primary action.
+- **Recent matches**, finished ones, newest first.
+
+**Statistics** opens on the main profile until another player is picked.
 
 **New match.** One screen, not a wizard. Players, game, legs, start. Remember the last choices. Everything beyond that sits under “More options”.
 
@@ -207,7 +236,7 @@ Bots are named by condition, with their average always visible:
 |---|---|---|---|---|---|---|
 | Name | Seized | Stiff | Loose | Oiled | Honed | Mirror |
 
-As built: below the human players and “Add player”, “Bots” with “Add a bot to play against. The number is its 3-dart average.”, then the six levels in two rows of three, weakest first. Each is a plate-outlined choice with the condition over “avg 60” and the same order badge as a player row; picking one adds it to the throwing order, picking it again takes it out. Any mix of humans and bots from 1 to 8 players works, bots only too (a demo). One bot player is kept per level and reused, saved under “Loose · 60”, so its average shows wherever its name does (panels, strip, summary, statistics). Bots never appear on the Players screen.
+As built: below the human players and “Add player”, “Bots” with “Add a bot to play against. The number is its 3-dart average.”, then the six levels in two rows of three, weakest first. Each is a plate-outlined choice with its badge (40 px) and the condition over “avg 60” and the same order badge as a player row; picking one adds it to the throwing order, picking it again takes it out. Any mix of humans and bots from 1 to 8 players works, bots only too (a demo). One bot player is kept per level and reused, saved under “Loose · 60”, so its average shows wherever its name does (panels, strip, summary, statistics). Bots never appear on the Players screen.
 
 **Match summary.** The winner and result, then a player comparison: legs, average, first 9, checkout %, highest checkout, 180s, 140+, 100+ and best leg, players as columns with numbers right-aligned. Below it, a leg-by-leg chart: per leg the number, the winner, the winner's darts and the checkout, then one row per player with a bar for their leg average, measured against the best leg average of the match, and the number at its end. The leg winner's bar is `text`, the others `text-muted`. Actions: “Play again” and “Done”.
 
@@ -230,9 +259,15 @@ As built, top to bottom:
 
 **Players.** Add, rename and archive players (archived ones stay in statistics). Each row also has a quiet “Export profile”: it writes `<name>-<date>.dartsprofile.json` (never overwriting) to the documents folder, the same one the CSV export uses, and the line under the list says “Saved Jiří's profile to …”. Below the list, “Import profile…” opens a plate in place: a short note on what a profile is, the profile files found in that folder (newest first, at most eight, each with its date and a primary “Import”), and a field for the path of any other file with “Import” and “Cancel”. After an import the plate closes and the line says what happened: “Imported: 2 players added, 0 already here; 20 matches added.”, plus ““Jiří” was taken, so the new player is “Jiří (2)”.” when a name was in use, or “Everything in that profile is already here. Nothing changed.” A file that cannot be imported changes nothing and says why in `alarm`: not a profile, made by a newer version (update the app), damaged, or a match stored here with different visits.
 
+Bots that have played are listed on Statistics with their badge (40 px). Badges never appear on the game screen.
+
 **Settings › Game** also has “Bot throwing speed” (slow / normal / fast / instant) with “How long a bot takes for each dart. Instant records its whole visit at once.”
 
-**Settings.** Groups: Voice, Caller, Game, Appearance. Changes apply at once, with no save button. Keyboard focus starts on the first voice setting.
+**Settings.** Tabs: Game, Voice, Caller, Appearance, About. Changes apply at once, with no save button. The tab row is one keyboard stop: ←/→ (and Home/End) switch tabs, Tab moves into the page; the first click on a tab works. The current tab has a 4 px `accent` bar under it and semibold text, not colour alone. Keyboard focus starts on the tab row; the open tab is kept while the app runs.
+
+- **Game:** darts-at-double questions, bot throwing speed, figures under each score.
+- **Appearance:** theme (system, dark, light), game screen style (three choices, each with a miniature, its name and one line), reduced motion.
+- **About:** the wordmark, version, a line on privacy, a licence summary of `THIRD_PARTY.md` (fonts, Slint, Vosk, the caller voices, rodio), who made the logo and badges, and `AboutSlint` as the Slint Royalty-free license requires. It replaces the old About dialog.
 
 - **Voice:** the microphone state as in the strip, with the device in use, the technical reason after an error and “Try again”. “Mute the microphone”. A live **Test**: say a score or command and see “Heard “ton forty” (confidence 93%) after 640 ms” and what it would do in a match; nothing is recorded. **Microphone:** “System default (…)” first, then real input devices (ALSA plugin entries such as rate converters, JACK, OSS, up/downmix and the null device are left out); a chosen device that is not connected stays listed as “not connected”. **Speech model:** every model found, each with its measured results on the user's own recordings (“88.3% of totals right · 1.6% recorded wrongly · asks back 7.8% · reacts within 0.9 s”), or “Not measured. Asks back more often to be safe.”; the running one says “In use”. Below, whether the model knows every word the app listens for, or which words are missing and what is said instead.
 - **Caller:** **Voice:** every installed voice pack (found in the user's voices folder each time Settings opens, so a new pack appears without a restart), each with its name, description and license, “N recordings missing; the default voice fills in” for an incomplete pack, and its own “Play sample” (plays even when the caller is muted). A chosen pack that is no longer installed shows the default (Cori, British English) as chosen. Below the list, in `alarm`: “The caller cannot play sound (…). Calls are shown as text.” and “Voices that could not be read: …”. **Volume** 25 / 50 / 75 / 100% (default 75%). “Mute the caller”. **What the caller says:** scores, remaining score (always / when a checkout exists (default) / never), busts and won legs, bot visits.
@@ -268,9 +303,13 @@ Short, plain and calm. Humor belongs in names and rare moments, never in errors.
 - Empty states invite action: “No matches yet. Play one and your average shows up here.”
 - Do not praise ordinary visits. Only a 180, a won leg and a personal best get a reaction.
 
-## App icon
+## Assets
 
-A steel square with an eaten rust edge rising across the lower part and a single dart crossing it. No lettering. Check it at 16 px.
+The user's own artwork, kept as originals in `assets/`; what the app uses is copied to `crates/app/icons/`:
+
+- `rusty-darts.svg`: the app and window icon. A steel square with an eaten rust edge and a dart. `rusty-darts-small.svg` is the simplified small size (packaging).
+- `wordmark-dark.svg` / `wordmark-light.svg` (from `rusty-darts-wordmark-*.svg`): Home and About, by theme.
+- `badges/<condition>.svg`: the six bot badges (Seized 30, Stiff 45, Loose 60, Oiled 75, Honed 90, Mirror 100), drawn in the dark tokens; `badges/<condition>-light.svg` are the same files recoloured to the light tokens (`#25404A`→`#C9D3D2`, `#EFE6D8`→`#14252A`, `#E8834A`→`#A8431D`). `BotBadge` in `widgets.slint` picks by level and theme. Never smaller than 40 px (`Theme.badge-size`).
 
 ## Check before finishing
 
@@ -280,6 +319,8 @@ Run the app and take screenshots in dark and light mode of:
 - all voice strip states and the “14 or 40?” question,
 - bust, 180 and leg won,
 - one, three and eight players,
+- each game screen style (Cards, Scoreboard, Rust (classic)),
+- home with and without a main profile, and empty; every settings tab,
 - 800 × 600, half a 1440p screen, portrait and full-screen 4K,
 - a 25-character player name with Czech diacritics,
 - empty statistics and statistics with 100 matches.
