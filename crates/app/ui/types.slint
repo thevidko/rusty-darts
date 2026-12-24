@@ -334,6 +334,47 @@ export struct SummaryLegData {
 
 export enum Screen { home, new-match, game, summary, players, settings, statistics, wizard }
 
+// First-run wizard (DESIGN.md "First-run setup"): a speech model in the
+// table, with its measurements and download.
+export enum ModelState { included, installed, available, partial, downloading, verifying, unpacking, failed }
+
+export struct WizardModel {
+    id: string,
+    name: string,
+    // Download size in MB ("" for a model found on disk).
+    size-mb: string,
+    state: ModelState,
+    // In use (the setting), only for a usable model.
+    selected: bool,
+    usable: bool,
+    // Measured on the user's recordings: percentages and seconds.
+    measured: bool,
+    correct: string,
+    wrong: string,
+    asked: string,
+    p95: string,
+    // "Best for", against the default model.
+    is-default: bool,
+    fewer-wrong: bool,
+    asks-more: bool,
+    slower: bool,
+    // A download: 0..1 (-1 unknown), MB so far and in all.
+    progress: float,
+    done-mb: string,
+    total-mb: string,
+    // Why it stopped (from the download).
+    error: string,
+}
+
+// The wizard's last page: what was chosen. Names are data.
+export struct WizardSummary {
+    profile: string,
+    model: string,
+    voice: string,
+    device: string,
+    keyboard-only: bool,
+}
+
 // Updates from GitHub Releases (DESIGN.md "Updates"): what the updater is
 // doing, ready to show on Home and in Settings › About.
 export enum UpdateKind { idle, checking, up-to-date, available, downloading, verifying, ready, failed }

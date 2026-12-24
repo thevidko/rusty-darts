@@ -122,6 +122,8 @@ pub struct App {
     pub bot: crate::bots::BotState,
     /// Updates: the updater (normal runs only) and what the UI shows.
     pub update: crate::updates::UpdateUi,
+    /// The first-run wizard.
+    pub wizard: crate::wizard::WizardState,
     /// This app's own shared handle, for timers started from code that
     /// only has `&mut App`. Set by [`wire`].
     pub me: std::rc::Weak<RefCell<App>>,
@@ -201,6 +203,7 @@ impl App {
             profiles: crate::profile_ui::ProfileState::default(),
             bot: crate::bots::BotState::default(),
             update: crate::updates::UpdateUi::default(),
+            wizard: crate::wizard::WizardState::default(),
             me: std::rc::Weak::new(),
         }
     }
@@ -433,7 +436,7 @@ pub fn show_home(ui: &AppWindow, app: &mut App) {
 
 /// The main profile's card, or the players to choose from when none is
 /// set (DESIGN.md "Home").
-fn push_profile(ui: &AppWindow, app: &App) {
+pub(crate) fn push_profile(ui: &AppWindow, app: &App) {
     let main = main_profile::main_profile(&app.store);
     let humans: Vec<StatsPick> = app
         .store
@@ -2115,9 +2118,12 @@ macro_rules! on {
     }};
 }
 
+pub(crate) use on;
+
 pub fn wire(ui: &AppWindow, shared: &Shared) {
     shared.borrow_mut().me = Rc::downgrade(shared);
     ui.on_compute_layout(layout_data);
+    crate::wizard::wire(ui, shared);
 
     on!(ui, shared, on_system_dark_changed, |ui, app, dark| {
         if !app.scheme_overridden {

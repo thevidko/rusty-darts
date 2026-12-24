@@ -14,8 +14,9 @@ import {
     SummaryPlayerData, SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
     MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome,
     StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow,
-    ImportFile, GameStyle, HomeProfile, UpdateData, UpdateKind
+    ImportFile, GameStyle, HomeProfile, UpdateData, UpdateKind, WizardModel, ModelState, WizardSummary
 } from "types.slint";
+import { WizardScreen } from "wizard.slint";
 import { NotesOverlay } from "updates.slint";
 
 export { Theme, Strings, PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
@@ -23,7 +24,7 @@ export { Theme, Strings, PanelData, LayoutData, StripData, StripKind, QuestionDa
     SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
     MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome,
     StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow,
-    ImportFile, GameStyle, HomeProfile, UpdateData, UpdateKind }
+    ImportFile, GameStyle, HomeProfile, UpdateData, UpdateKind, WizardModel, ModelState, WizardSummary }
 
 export component AppWindow inherits Window {
     title: Strings.app-title;
@@ -220,6 +221,23 @@ export component AppWindow inherits Window {
     callback set-auto-update(bool);
     callback check-updates();
     callback run-wizard();
+
+    // First-run setup
+    in property <int> wz-step;
+    in property <string> wz-message;
+    in property <[WizardModel]> wz-models;
+    in property <WizardSummary> wz-summary;
+    callback wz-next();
+    callback wz-back();
+    callback wz-skip();
+    callback wz-finish();
+    callback wz-quick-game();
+    callback wz-set-profile(string);
+    callback wz-create-profile(string) -> bool;
+    callback wz-name-edited();
+    callback wz-choose-model(string);
+    callback wz-download(string);
+    callback wz-cancel(string);
 
     // Statistics
     in property <bool> has-matches;
@@ -430,6 +448,41 @@ export component AppWindow inherits Window {
         back => { root.go-home(); }
         new-match => { root.new-match(); }
         init => { self.focus-primary(); }
+    }
+
+    if root.screen == Screen.wizard: WizardScreen {
+        step: root.wz-step;
+        message: root.wz-message;
+        humans: root.home-humans;
+        profile: root.home-profile;
+        set-profile(id) => { root.wz-set-profile(id); }
+        create-profile(name) => { return root.wz-create-profile(name); }
+        name-edited => { root.wz-name-edited(); }
+        game-style: root.game-style;
+        theme-mode: root.theme-mode;
+        set-game-style(st) => { root.set-game-style(st); }
+        set-theme(i) => { root.set-theme(i); }
+        models: root.wz-models;
+        choose-model(id) => { root.wz-choose-model(id); }
+        download-model(id) => { root.wz-download(id); }
+        cancel-model(id) => { root.wz-cancel(id); }
+        packs: root.caller-packs;
+        volume: root.caller-volume;
+        choose-pack(id) => { root.choose-pack(id); }
+        preview-pack(id) => { root.preview-pack(id); }
+        set-volume(i) => { root.set-caller-volume(i); }
+        devices: root.voice-devices;
+        mic: root.mic;
+        test: root.voice-test;
+        muted: root.voice-muted;
+        choose-device(id) => { root.choose-device(id); }
+        set-muted(v) => { root.set-voice-muted(v); }
+        summary: root.wz-summary;
+        quick-game => { root.wz-quick-game(); }
+        next => { root.wz-next(); }
+        back => { root.wz-back(); }
+        skip => { root.wz-skip(); }
+        finish => { root.wz-finish(); }
     }
 
     // "What's new": over Home only.

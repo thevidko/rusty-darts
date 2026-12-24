@@ -94,6 +94,18 @@ pub const SCREENS: &[&str] = &[
     "home-update-failed",
     "home-update-blocked",
     "about-update",
+    "wizard-welcome",
+    "wizard-welcome-players",
+    "wizard-style",
+    "wizard-model",
+    "wizard-model-downloading",
+    "wizard-model-error",
+    "wizard-voice",
+    "wizard-mic",
+    "wizard-mic-heard",
+    "wizard-mic-wrong",
+    "wizard-mic-none",
+    "wizard-done",
 ];
 
 /// With `RUSTY_DARTS_SNAPSHOT=<file.ppm>`, renders the window into that file
@@ -358,6 +370,104 @@ fn demo_models() -> Vec<crate::voice::models::FoundModel> {
         dir: std::path::PathBuf::from("models").join(id),
     })
     .to_vec()
+}
+
+/// The first-run wizard's steps, with made-up disk and device states.
+fn wizard(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> {
+    use crate::downloads::{EntryState, Installed, find};
+    use crate::voice::TestHeard;
+    use crate::wizard::{self, DlState};
+    use darts_voice::Utterance;
+    use darts_voice::decision::Decision;
+    let mut a = shared.borrow_mut();
+    let small = find(crate::voice::models::DEFAULT_MODEL).expect("catalog");
+    let large = find("vosk-model-en-us-0.22-lgraph").expect("catalog");
+    a.wizard.entries = Some(vec![
+        EntryState {
+            entry: small,
+            installed: Installed::Bundled(small.id.into()),
+        },
+        EntryState {
+            entry: large,
+            installed: Installed::No,
+        },
+    ]);
+    a.caller.library = darts_caller::Library::new(demo_packs());
+    if screen == "wizard-welcome-players" {
+        add_players(&mut a, &[NAMES[0], NAMES[1], LONG_NAME]);
+    }
+    if matches!(
+        screen,
+        "wizard-done" | "wizard-mic" | "wizard-mic-heard" | "wizard-mic-wrong"
+    ) {
+        let ids = add_players(&mut a, &[LONG_NAME]);
+        crate::main_profile::set_main_profile(&a.store, ids[0])?;
+    }
+    let step = match screen {
+        "wizard-style" => wizard::STEP_STYLE,
+        "wizard-model" | "wizard-model-downloading" | "wizard-model-error" => wizard::STEP_MODEL,
+        "wizard-voice" => wizard::STEP_VOICE,
+        "wizard-mic" | "wizard-mic-heard" | "wizard-mic-wrong" | "wizard-mic-none" => {
+            wizard::STEP_MIC
+        }
+        "wizard-done" => wizard::STEP_DONE,
+        _ => wizard::STEP_WELCOME,
+    };
+    voice_on(ui, &mut a);
+    a.voice.devices = vec![
+        "Default Audio Device".into(),
+        "HD-Audio Generic, ALCS1200A Analog".into(),
+        "USB PnP Audio Device, USB Audio".into(),
+    ];
+    a.prefs.voice_device = Some("USB PnP Audio Device, USB Audio".into());
+    if screen == "wizard-mic-none" {
+        a.voice.mic = crate::voice::service::MicStatus::Unavailable("no input device".into());
+        a.voice.devices.truncate(1);
+        a.prefs.voice_device = None;
+    }
+    match screen {
+        "wizard-model-downloading" => {
+            a.wizard.downloads.insert(
+                large.id.into(),
+                DlState::Running {
+                    done: 48_200_000,
+                    total: Some(large.size),
+                },
+            );
+        }
+        "wizard-model-error" => {
+            a.wizard.downloads.insert(
+                large.id.into(),
+                DlState::Failed(
+                    "The download stopped after 61.3 MB of 130.6 MB (connection reset). \
+                     Start it again to resume."
+                        .into(),
+                ),
+            );
+        }
+        _ => {}
+    }
+    wizard::open(ui, &mut a, false);
+    wizard::go_to(ui, &mut a, step);
+    // Demo models are not on disk: show the catalog only.
+    a.voice.models.clear();
+    wizard::push_models(ui, &a);
+    if screen == "wizard-mic-heard" || screen == "wizard-mic-wrong" {
+        let (text, n) = if screen == "wizard-mic-heard" {
+            ("sixty", 60)
+        } else {
+            ("sixteen", 16)
+        };
+        a.voice.test = Some(TestHeard {
+            text: text.into(),
+            confidence: if n == 60 { 0.94 } else { 0.71 },
+            decision: Decision::Accept(Utterance::Total(n)),
+            latency_ms: Some(610),
+        });
+    }
+    voice_ui::refresh_settings(ui, &a);
+    voice_ui::push_mic(ui, &a);
+    Ok(())
 }
 
 /// Release notes as GitHub shows them, for the update screens.
@@ -888,6 +998,7 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
             crate::updates::push(ui, &a);
             ui.set_notes_open(screen == "home-update-notes");
         }
+        _ if screen.starts_with("wizard-") => wizard(ui, shared, screen)?,
         other => anyhow::bail!("unknown screen {other:?}; known: {}", SCREENS.join(", ")),
     }
     Ok(())

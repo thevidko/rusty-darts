@@ -534,6 +534,72 @@ export global Strings {
     out property <string> run-setup: "Run setup again";
     out property <string> run-setup-hint: "Your profile, game screen, speech model, caller and microphone, one step at a time.";
 
+    // First-run setup (DESIGN.md "First-run setup")
+    out property <[string]> wizard-steps: ["Welcome", "Game screen", "Speech model", "Caller", "Microphone", "Done"];
+    public pure function wizard-step(i: int, n: int) -> string { "Step " + (i + 1) + " of " + n + " · " + wizard-steps[i] }
+    out property <string> skip-setup: "Skip setup";
+    out property <string> next: "Next";
+    out property <string> welcome-title: "Welcome to Rusty Darts";
+    out property <string> welcome-body: "Call your scores out loud or type them. A few choices, and you are ready to play. Everything can be changed later in Settings.";
+    out property <string> welcome-name: "What should the app call you?";
+    out property <string> welcome-pick: "Already playing here? Pick yourself:";
+    out property <string> style-title: "How should the game screen look?";
+    out property <string> style-body: "Scores, sizes and motion are the same in every style.";
+    out property <string> model-title: "Pick a speech model";
+    out property <string> model-body: "It listens for scores on this computer; nothing is sent anywhere. The figures were measured on recordings from the oche.";
+    out property <[string]> model-columns: ["Model", "Size", "Right", "Wrong", "Asks back", "Reacts"];
+    out property <string> model-columns-hint: "Right: totals recorded correctly. Wrong: totals recorded as another number. Asks back: how often it checks “Sixty?”. Reacts: 95% of answers within this time.";
+    public pure function model-size(mb: string) -> string { mb == "" ? "—" : mb + " MB" }
+    public pure function model-pct(v: string) -> string { v == "" ? "—" : v + "%" }
+    public pure function model-secs(v: string) -> string { v == "" ? "—" : v + " s" }
+    public pure function model-hint(is-default: bool, fewer-wrong: bool, asks-more: bool, slower: bool, measured: bool) -> string {
+        !measured ? "Not measured. Asks back more often to be safe."
+            : is-default ? "Fast and light. The default."
+            : (fewer-wrong ? "Fewer wrong scores" : "More wrong scores")
+                + (asks-more ? "; asks back more often" : "")
+                + (slower ? "; reacts more slowly" : "")
+                + "."
+    }
+    out property <string> model-included: "Included";
+    out property <string> model-installed: "Installed";
+    out property <string> download: "Download";
+    out property <string> resume: "Resume";
+    out property <string> model-checking: "Checking the download…";
+    out property <string> model-unpacking: "Unpacking…";
+    out property <string> download-stopped: "Download stopped";
+    out property <string> use-model: "Use this model";
+    out property <string> model-background: "You can go on; the download continues in the background.";
+    out property <string> voice-title: "Choose the caller's voice";
+    out property <string> voice-body: "The caller reads your scores back and says what you need. You can mute it in Settings.";
+    out property <string> mic-title: "Set up the microphone";
+    out property <string> mic-body: "Pick the microphone you use at the oche, then try it.";
+    out property <string> mic-level: "Level";
+    out property <string> say-sixty: "Stand at the line and say “sixty”";
+    out property <string> mic-waiting: "Listening…";
+    public pure function mic-heard(words: string, conf: int) -> string { "Heard “" + words + "” (" + conf + "%)" }
+    out property <string> mic-works: "That works. Your scores will be heard like this.";
+    out property <string> mic-not-quite: "Not quite. Say “sixty” again.";
+    out property <string> mic-nothing: "Nothing heard yet.";
+    out property <[string]> mic-tips: [
+        "Move closer, or speak a little louder.",
+        "Check that the microphone is not muted in the system.",
+        "Pick another microphone above.",
+    ];
+    out property <string> keyboard-only: "Use keyboard only";
+    out property <string> keyboard-only-hint: "Turns the microphone off. Type scores; press M in a match to turn it on.";
+    out property <string> no-mic-title: "No microphone found";
+    out property <string> no-mic-body: "Connect one and it shows up here, or play with the keyboard. You can set it up later in Settings › Voice.";
+    out property <string> done-title: "You're ready";
+    out property <string> done-body: "This is what you chose. Settings has everything else.";
+    out property <string> done-profile: "Main profile";
+    out property <string> done-style: "Game screen";
+    out property <string> done-model: "Speech model";
+    out property <string> done-voice: "Caller";
+    out property <string> done-mic: "Microphone";
+    out property <string> done-none: "Not set";
+    out property <string> done-keyboard: "Keyboard only";
+    out property <string> start-playing: "Start playing";
+
     // Settings tabs
     out property <[string]> settings-tabs: ["Game", "Voice", "Caller", "Appearance", "About"];
     out property <string> tabs-hint: "← → switch tabs";

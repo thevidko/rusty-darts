@@ -125,7 +125,7 @@ component OpenMatchRow inherits Rectangle {
 }
 
 // Players to pick, in one row that scrolls sideways when it is too long.
-component PickRow inherits Flickable {
+export component PickRow inherits Flickable {
     in property <[StatsPick]> picks;
     callback pick(string);
     height: row.preferred-height;
@@ -1093,7 +1093,7 @@ export component PlayersScreen inherits Page {
     }
 }
 
-component ThemeChoice inherits HorizontalLayout {
+export component ThemeChoice inherits HorizontalLayout {
     in property <int> current;
     callback chosen(int);
     public function focus-first() { first.grab-focus(); }
@@ -1117,7 +1117,7 @@ component ThemeChoice inherits HorizontalLayout {
 
 // One choice in a settings list (a microphone, a speech model): a title,
 // a quieter line below, and a mark when chosen. Enter or Space picks it.
-component ChoiceRow inherits Rectangle {
+export component ChoiceRow inherits Rectangle {
     in property <string> title;
     in property <string> detail;
     in property <string> badge;
@@ -1319,7 +1319,7 @@ component StylePreview inherits Rectangle {
 }
 
 // One game screen style to pick: its miniature, name and line.
-component StyleChoice inherits Rectangle {
+export component StyleChoice inherits Rectangle {
     in property <GameStyle> game-style;
     in property <string> title;
     in property <string> hint;

@@ -25,6 +25,7 @@ mod updates;
 mod view;
 mod visit_flow;
 mod voice;
+mod wizard;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -123,7 +124,14 @@ fn main() -> anyhow::Result<()> {
                 // background, at most once a day, no user data.
                 updates::start(&ui, &shared, db_path);
             }
-            app::show_home(&ui, &mut shared.borrow_mut());
+            {
+                let mut a = shared.borrow_mut();
+                app::show_home(&ui, &mut a);
+                // First start: the setup wizard (never in scripted runs).
+                if !scripted && wizard::should_show_now(&a.store) {
+                    wizard::open(&ui, &mut a, true);
+                }
+            }
             if let Ok(script) = std::env::var("RUSTY_DARTS_SCRIPT") {
                 demo::run_script(&ui, &shared, &script)?;
                 demo::schedule_snapshot(&ui);

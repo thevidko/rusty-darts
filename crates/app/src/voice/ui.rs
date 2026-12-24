@@ -216,6 +216,7 @@ pub fn context(ui: &AppWindow, app: &App) -> Context {
         }
         Screen::Summary => Context::MatchOver,
         Screen::Settings => Context::Test,
+        Screen::Wizard if app.wizard.step == crate::wizard::STEP_MIC => Context::Test,
         _ => Context::Off,
     }
 }
