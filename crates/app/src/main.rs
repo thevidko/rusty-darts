@@ -35,19 +35,20 @@ use slint::ComponentHandle;
 
 slint::include_modules!();
 
-fn open_store() -> Store {
+/// The database, and its file (`None` when nothing is saved this session).
+fn open_store() -> (Store, Option<PathBuf>) {
     let path = std::env::var_os("RUSTY_DARTS_DB")
         .map(PathBuf::from)
         .unwrap_or_else(darts_storage::default_path);
     match Store::open(&path) {
-        Ok(s) => s,
+        Ok(s) => (s, Some(path)),
         Err(e) => {
             // Keep the app usable; nothing is saved this session.
             eprintln!(
                 "rusty-darts: could not open {}: {e:#}. Matches will not be saved this session.",
                 path.display()
             );
-            Store::open_in_memory().expect("in-memory database")
+            (Store::open_in_memory().expect("in-memory database"), None)
         }
     }
 }
@@ -58,8 +59,8 @@ fn main() -> anyhow::Result<()> {
         // The previous folder of a Linux self-update, finished downloads.
         darts_update::cleanup_after_update();
     }
-    let store = if demo.is_some() {
-        Store::open_in_memory()?
+    let (store, db_path) = if demo.is_some() {
+        (Store::open_in_memory()?, None)
     } else {
         open_store()
     };
@@ -117,6 +118,11 @@ fn main() -> anyhow::Result<()> {
             if !scripted && std::env::var_os("RUSTY_DARTS_NO_VOICE").is_none() {
                 voice::ui::start(&ui, &shared);
             }
+            if !scripted {
+                // Updates from GitHub Releases (AGENTS.md): in the
+                // background, at most once a day, no user data.
+                updates::start(&ui, &shared, db_path);
+            }
             app::show_home(&ui, &mut shared.borrow_mut());
             if let Ok(script) = std::env::var("RUSTY_DARTS_SCRIPT") {
                 demo::run_script(&ui, &shared, &script)?;
@@ -125,5 +131,8 @@ fn main() -> anyhow::Result<()> {
         }
     }
     ui.run()?;
+    // "Restart to update" ends the event loop; finish the update now.
+    let after = shared.borrow_mut().update.after.take();
+    updates::finish(after);
     Ok(())
 }

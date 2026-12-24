@@ -120,6 +120,8 @@ pub struct App {
     pub profiles: crate::profile_ui::ProfileState,
     /// The bot turn being thrown, if any.
     pub bot: crate::bots::BotState,
+    /// Updates: the updater (normal runs only) and what the UI shows.
+    pub update: crate::updates::UpdateUi,
     /// This app's own shared handle, for timers started from code that
     /// only has `&mut App`. Set by [`wire`].
     pub me: std::rc::Weak<RefCell<App>>,
@@ -198,6 +200,7 @@ impl App {
             st: crate::stats_screen::StatsState::default(),
             profiles: crate::profile_ui::ProfileState::default(),
             bot: crate::bots::BotState::default(),
+            update: crate::updates::UpdateUi::default(),
             me: std::rc::Weak::new(),
         }
     }
@@ -2343,6 +2346,31 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
         on!(ui, shared, on_set_say_bots, |ui, app, v| {
             caller::set_announce(&ui, app, AnnounceChange::BotVisits(v))
         });
+    }
+    // Updates
+    {
+        use crate::updates;
+        on!(ui, shared, on_update_now, |ui, app| updates::update_now(
+            &ui, app
+        ));
+        on!(ui, shared, on_update_later, |ui, app| updates::later(
+            &ui, app
+        ));
+        on!(ui, shared, on_update_cancel, |_ui, app| updates::cancel(
+            app
+        ));
+        on!(ui, shared, on_update_restart, |ui, app| updates::restart(
+            &ui, app
+        ));
+        on!(ui, shared, on_update_release_page, |_ui, app| {
+            updates::release_page(app)
+        });
+        on!(ui, shared, on_set_auto_update, |ui, app, v| {
+            updates::set_enabled(&ui, app, v)
+        });
+        on!(ui, shared, on_check_updates, |ui, app| updates::check_now(
+            &ui, app
+        ));
     }
     on!(ui, shared, on_devices_listed, |ui, app, list| {
         app.voice.devices = list.iter().map(|s| s.to_string()).collect();

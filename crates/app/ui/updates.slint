@@ -1,0 +1,160 @@
+// Updates (DESIGN.md "Updates"): the calm notice on Home and the release
+// notes. Shown only on Home, never during a match.
+
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+import { Button, ButtonKind, Muted, SectionTitle, Body } from "widgets.slint";
+import { UpdateData, UpdateKind } from "types.slint";
+
+// A thin bar for a download: `text` on `plate`, no colour meaning.
+// `progress` below 0 means the size is unknown: the bar stays empty.
+export component ProgressBar inherits Rectangle {
+    in property <float> progress;
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.plate;
+    accessible-role: progress-indicator;
+    accessible-value: round(Math.max(0, root.progress) * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.progress, 0, 1);
+        border-radius: parent.border-radius;
+        background: Theme.text;
+        animate width { duration: Theme.fade; }
+    }
+}
+
+// One slim card under the profile card.
+export component UpdateNotice inherits Rectangle {
+    in property <UpdateData> info;
+    callback update();
+    callback whats-new();
+    callback later();
+    callback cancel();
+    callback restart();
+    callback release-page();
+
+    property <bool> busy: info.kind == UpdateKind.downloading || info.kind == UpdateKind.verifying;
+    property <bool> failed: info.kind == UpdateKind.failed;
+    border-radius: Theme.radius * 2;
+    border-width: 1px;
+    border-color: failed ? Theme.alarm : Theme.plate;
+    height: box.preferred-height;
+    accessible-role: groupbox;
+    accessible-label: title.text;
+
+    box := VerticalLayout {
+        padding: Theme.s12;
+        padding-left: Theme.s20;
+        spacing: Theme.s8;
+        HorizontalLayout {
+            spacing: Theme.s12;
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                title := Text {
+                    text: root.failed ? Strings.update-failed
+                        : root.info.kind == UpdateKind.ready ? Strings.update-ready(root.info.version)
+                        : root.info.kind == UpdateKind.downloading ? Strings.update-downloading(root.info.version)
+                        : root.info.kind == UpdateKind.verifying ? Strings.update-verifying
+                        : Strings.update-available(root.info.version);
+                    font-size: Theme.size-body;
+                    font-weight: Theme.semibold;
+                    color: root.failed ? Theme.alarm : Theme.text;
+                    wrap: word-wrap;
+                }
+                Muted {
+                    text: root.failed ? root.info.message
+                        : root.info.kind == UpdateKind.ready ? Strings.update-ready-hint
+                        : root.info.kind == UpdateKind.downloading ? Strings.update-progress(root.info.done-mb, root.info.total-mb)
+                        : root.info.kind == UpdateKind.verifying ? ""
+                        : root.info.opened-page ? Strings.update-opened-page(root.info.message)
+                        : Strings.update-hint;
+                    visible: self.text != "";
+                }
+            }
+            if root.info.kind == UpdateKind.available: HorizontalLayout {
+                spacing: Theme.s8;
+                horizontal-stretch: 0;
+                alignment: end;
+                VerticalLayout { alignment: center; Button { text: Strings.update-now; clicked => { root.update(); } } }
+                VerticalLayout { alignment: center; Button { text: Strings.whats-new; kind: ButtonKind.quiet; clicked => { root.whats-new(); } } }
+                VerticalLayout { alignment: center; Button { text: Strings.later; kind: ButtonKind.quiet; clicked => { root.later(); } } }
+            }
+            if root.info.kind == UpdateKind.downloading: VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                Button { text: Strings.cancel; kind: ButtonKind.quiet; clicked => { root.cancel(); } }
+            }
+            if root.info.kind == UpdateKind.ready: HorizontalLayout {
+                spacing: Theme.s8;
+                horizontal-stretch: 0;
+                VerticalLayout { alignment: center; Button { text: Strings.restart-to-update; clicked => { root.restart(); } } }
+                VerticalLayout { alignment: center; Button { text: Strings.whats-new; kind: ButtonKind.quiet; clicked => { root.whats-new(); } } }
+            }
+            if root.failed: HorizontalLayout {
+                spacing: Theme.s8;
+                horizontal-stretch: 0;
+                VerticalLayout { alignment: center; Button { text: Strings.update-retry; clicked => { root.update(); } } }
+                VerticalLayout { alignment: center; Button { text: Strings.release-page; kind: ButtonKind.quiet; clicked => { root.release-page(); } } }
+                VerticalLayout { alignment: center; Button { text: Strings.later; kind: ButtonKind.quiet; clicked => { root.later(); } } }
+            }
+        }
+        if root.busy: ProgressBar {
+            progress: root.info.kind == UpdateKind.verifying ? 1 : root.info.progress;
+        }
+    }
+}
+
+// The release notes over the home screen: plain text, closed with Esc,
+// the button or a click outside.
+export component NotesOverlay inherits Rectangle {
+    in property <string> version;
+    in property <string> notes;
+    callback close();
+    public function grab-focus() { close-button.grab-focus(); }
+    background: Theme.scrim;
+
+    TouchArea { clicked => { root.close(); } }
+    FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            reject
+        }
+        dialog := Rectangle {
+            width: Math.min(root.width - 2 * Theme.s32, Theme.content-width);
+            height: Math.min(root.height - 2 * Theme.s32, box.preferred-height);
+            background: Theme.plate;
+            // Clicks on the dialog stay on it.
+            TouchArea { }
+            box := VerticalLayout {
+                padding: Theme.s32;
+                spacing: Theme.s20;
+                SectionTitle { text: Strings.whats-new-title(root.version); wrap: word-wrap; }
+                Flickable {
+                    min-height: Math.min(body.preferred-height, 80px);
+                    preferred-height: body.preferred-height;
+                    vertical-stretch: 1;
+                    content-height: body.preferred-height;
+                    body := Body {
+                        width: parent.width;
+                        text: root.notes == "" ? Strings.no-notes : root.notes;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    close-button := Button {
+                        text: Strings.close;
+                        clicked => { root.close(); }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -87,6 +87,13 @@ pub const SCREENS: &[&str] = &[
     "bot-turn",
     "settings-bots",
     "statistics-bots",
+    "home-update",
+    "home-update-progress",
+    "home-update-notes",
+    "home-update-ready",
+    "home-update-failed",
+    "home-update-blocked",
+    "about-update",
 ];
 
 /// With `RUSTY_DARTS_SNAPSHOT=<file.ppm>`, renders the window into that file
@@ -352,6 +359,14 @@ fn demo_models() -> Vec<crate::voice::models::FoundModel> {
     })
     .to_vec()
 }
+
+/// Release notes as GitHub shows them, for the update screens.
+const DEMO_NOTES: &str = "## What's new\n\n\
+    - **First-run setup**: your profile, game screen, speech model, caller and microphone.\n\
+    - Updates from GitHub Releases, verified before they are installed.\n\n\
+    ## Fixes\n\n\
+    - The statistics filters fit on one row from 1100 px ([#41](https://github.com/thevidko/rusty-darts/issues/41)).\n\
+    - `Undo` after a won leg returns to the right player.\n";
 
 pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> {
     shared.borrow_mut().freeze = true;
@@ -826,6 +841,52 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
             let mut strip = ui.get_strip();
             strip.caller = "60".into();
             ui.set_strip(strip);
+        }
+        "home-update"
+        | "home-update-progress"
+        | "home-update-notes"
+        | "home-update-ready"
+        | "home-update-failed"
+        | "home-update-blocked"
+        | "about-update" => {
+            use crate::updates::{Phase, ReleaseInfo};
+            let mut a = shared.borrow_mut();
+            let ids = add_players(&mut a, &[NAMES[0], NAMES[1]]);
+            crate::main_profile::set_main_profile(&a.store, ids[0])?;
+            a.update.release = Some(ReleaseInfo {
+                version: "0.2.0".into(),
+                url: "https://github.com/thevidko/rusty-darts/releases/tag/v0.2.0".into(),
+                notes_markdown: DEMO_NOTES.into(),
+                blocked: (screen == "home-update-blocked").then(|| {
+                    "This copy is in a folder you cannot write to, so it cannot update itself."
+                        .to_owned()
+                }),
+            });
+            a.update.phase = match screen {
+                "home-update-progress" => Phase::Downloading {
+                    done: 17_300_000,
+                    total: Some(41_800_000),
+                },
+                "home-update-ready" => Phase::Ready,
+                "home-update-failed" => {
+                    a.update.attempted = true;
+                    Phase::Failed(
+                        "The update could not be downloaded: could not reach the download \
+                         server (timed out). Check the internet connection."
+                            .into(),
+                    )
+                }
+                _ => Phase::Available { snoozed: false },
+            };
+            a.update.opened_page = screen == "home-update-blocked";
+            if screen == "about-update" {
+                ui.set_settings_tab(4);
+                ui.set_screen(Screen::Settings);
+            } else {
+                app::show_home(ui, &mut a);
+            }
+            crate::updates::push(ui, &a);
+            ui.set_notes_open(screen == "home-update-notes");
         }
         other => anyhow::bail!("unknown screen {other:?}; known: {}", SCREENS.join(", ")),
     }

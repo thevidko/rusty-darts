@@ -332,7 +332,33 @@ export struct SummaryLegData {
     bars: [float],
 }
 
-export enum Screen { home, new-match, game, summary, players, settings, statistics }
+export enum Screen { home, new-match, game, summary, players, settings, statistics, wizard }
+
+// Updates from GitHub Releases (DESIGN.md "Updates"): what the updater is
+// doing, ready to show on Home and in Settings › About.
+export enum UpdateKind { idle, checking, up-to-date, available, downloading, verifying, ready, failed }
+
+export struct UpdateData {
+    kind: UpdateKind,
+    // The new version, "" when none is known.
+    version: string,
+    // Home shows the notice.
+    notice: bool,
+    // The update can be installed by the app; otherwise "Update" opens
+    // the release page.
+    can-install: bool,
+    // "Update" opened the release page in the browser.
+    opened-page: bool,
+    // Downloading: 0..1, or -1 when the size is unknown; megabytes so far
+    // and in all ("" when unknown).
+    progress: float,
+    done-mb: string,
+    total-mb: string,
+    // Why it cannot install, or what went wrong (from the updater).
+    message: string,
+    // The release notes as plain text.
+    notes: string,
+}
 
 // Statistics screen
 export struct StatsPick {

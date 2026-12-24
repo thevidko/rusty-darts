@@ -2,7 +2,7 @@
 // can be added later. Sentence case. Wording per DESIGN.md "Wording".
 // Dart notation (T20, D16, BULL) and numbers come from Rust as data.
 
-import { StatKind, MicKind, TestOutcome } from "types.slint";
+import { StatKind, MicKind, TestOutcome, UpdateKind } from "types.slint";
 
 export global Strings {
     out property <string> app-title: "Rusty Darts";
@@ -491,6 +491,48 @@ export global Strings {
     ];
     out property <string> licences-more: "Sources, versions and full terms are listed in THIRD_PARTY.md.";
     out property <string> logo-note: "Logo, icon and bot badges: Rusty Darts.";
+
+    // Updates (DESIGN.md "Updates")
+    public pure function update-available(v: string) -> string { "Version " + v + " is available" }
+    out property <string> update-hint: "Updates come from the project's GitHub releases.";
+    out property <string> update-now: "Update";
+    out property <string> whats-new: "What's new";
+    out property <string> later: "Later";
+    public pure function update-downloading(v: string) -> string { "Downloading version " + v }
+    public pure function update-progress(done: string, total: string) -> string {
+        total == "" ? done + " MB" : done + " of " + total + " MB"
+    }
+    out property <string> update-verifying: "Checking the download's signature";
+    public pure function update-ready(v: string) -> string { "Version " + v + " is ready" }
+    out property <string> update-ready-hint: "Rusty Darts closes and opens again in the new version.";
+    out property <string> restart-to-update: "Restart to update";
+    out property <string> update-failed: "The update did not work";
+    out property <string> update-retry: "Try again";
+    out property <string> release-page: "Release page";
+    public pure function update-opened-page(why: string) -> string {
+        "Opened the release page in your browser. " + why
+    }
+    public pure function whats-new-title(v: string) -> string { "What's new in version " + v }
+    out property <string> no-notes: "This release has no notes.";
+    // Settings › About
+    out property <string> updates: "Updates";
+    out property <string> auto-update: "Check for updates automatically";
+    out property <string> auto-update-hint: "At start-up, at most once a day. Nothing about you is sent.";
+    out property <string> check-updates: "Check for updates";
+    public pure function update-line(kind: UpdateKind, v: string, message: string) -> string {
+        kind == UpdateKind.checking ? "Checking for updates…"
+            : kind == UpdateKind.up-to-date ? "Rusty Darts is up to date."
+            : kind == UpdateKind.available ? "Version " + v + " is available. Update from Home."
+            : kind == UpdateKind.downloading ? "Downloading version " + v + "…"
+            : kind == UpdateKind.verifying ? "Checking the download's signature…"
+            : kind == UpdateKind.ready ? "Version " + v + " is ready. Restart from Home to update."
+            : kind == UpdateKind.failed ? message
+            : "Not checked yet this session."
+    }
+
+    out property <string> setup-title: "First-run setup";
+    out property <string> run-setup: "Run setup again";
+    out property <string> run-setup-hint: "Your profile, game screen, speech model, caller and microphone, one step at a time.";
 
     // Settings tabs
     out property <[string]> settings-tabs: ["Game", "Voice", "Caller", "Appearance", "About"];

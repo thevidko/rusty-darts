@@ -14,15 +14,16 @@ import {
     SummaryPlayerData, SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
     MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome,
     StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow,
-    ImportFile, GameStyle, HomeProfile
+    ImportFile, GameStyle, HomeProfile, UpdateData, UpdateKind
 } from "types.slint";
+import { NotesOverlay } from "updates.slint";
 
 export { Theme, Strings, PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
     BannerData, BannerKind, StatRow, RecentRow, PickPlayer, BotPick, PlayerRow, SummaryPlayerData,
     SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
     MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome,
     StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow,
-    ImportFile, GameStyle, HomeProfile }
+    ImportFile, GameStyle, HomeProfile, UpdateData, UpdateKind }
 
 export component AppWindow inherits Window {
     title: Strings.app-title;
@@ -207,6 +208,19 @@ export component AppWindow inherits Window {
     callback set-say-busts(bool);
     callback set-say-bots(bool);
 
+    // Updates
+    in property <UpdateData> update;
+    in property <bool> auto-update;
+    in-out property <bool> notes-open;
+    callback update-now();
+    callback update-later();
+    callback update-cancel();
+    callback update-restart();
+    callback update-release-page();
+    callback set-auto-update(bool);
+    callback check-updates();
+    callback run-wizard();
+
     // Statistics
     in property <bool> has-matches;
     in property <StatsData> st-data;
@@ -237,6 +251,13 @@ export component AppWindow inherits Window {
         open-players => { root.open-players(); }
         open-statistics => { root.open-statistics(); }
         open-settings => { root.open-settings(); }
+        update: root.update;
+        update-now => { root.update-now(); }
+        update-notes => { root.notes-open = true; }
+        update-later => { root.update-later(); }
+        update-cancel => { root.update-cancel(); }
+        update-restart => { root.update-restart(); }
+        update-release-page => { root.update-release-page(); }
         init => { self.focus-primary(); }
     }
 
@@ -387,6 +408,11 @@ export component AppWindow inherits Window {
         version: root.version;
         game-style: root.game-style;
         set-game-style(st) => { root.set-game-style(st); }
+        update: root.update;
+        auto-update: root.auto-update;
+        set-auto-update(v) => { root.set-auto-update(v); }
+        check-updates => { root.check-updates(); }
+        run-wizard => { root.run-wizard(); }
         tab <=> root.settings-tab;
         init => { self.focus-primary(); }
     }
@@ -404,5 +430,13 @@ export component AppWindow inherits Window {
         back => { root.go-home(); }
         new-match => { root.new-match(); }
         init => { self.focus-primary(); }
+    }
+
+    // "What's new": over Home only.
+    if root.screen == Screen.home && root.notes-open: NotesOverlay {
+        version: root.update.version;
+        notes: root.update.notes;
+        close => { root.notes-open = false; }
+        init => { self.grab-focus(); }
     }
 }

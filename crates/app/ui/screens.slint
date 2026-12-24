@@ -11,8 +11,9 @@ import {
 import {
     RecentRow, PickPlayer, BotPick, PlayerRow, SummaryPlayerData, SummaryLegData, StatChoice, StatKind,
     MicData, MicKind, ChoiceItem, TestData, TestOutcome, StatsData, StatsPick, BoardCell, BoardLabel, ImportFile,
-    GameStyle, HomeProfile
+    GameStyle, HomeProfile, UpdateData, UpdateKind
 } from "types.slint";
+import { UpdateNotice } from "updates.slint";
 
 // A centred content column that scrolls when the window is short.
 component Page inherits Rectangle {
@@ -221,6 +222,14 @@ export component HomeScreen inherits Page {
     callback open-players();
     callback open-statistics();
     callback open-settings();
+    // Updates: the notice under the profile card.
+    in property <UpdateData> update;
+    callback update-now();
+    callback update-notes();
+    callback update-later();
+    callback update-cancel();
+    callback update-restart();
+    callback update-release-page();
     // The unfinished match being asked about, if any.
     in-out property <string> asking-id;
     // Bumped to focus the first row's Continue.
@@ -329,6 +338,16 @@ export component HomeScreen inherits Page {
                 wrap: word-wrap;
             }
         }
+    }
+
+    if root.update.notice: UpdateNotice {
+        info: root.update;
+        update => { root.update-now(); }
+        whats-new => { root.update-notes(); }
+        later => { root.update-later(); }
+        cancel => { root.update-cancel(); }
+        restart => { root.update-restart(); }
+        release-page => { root.update-release-page(); }
     }
 
     // What to do now.
@@ -1420,6 +1439,12 @@ export component SettingsScreen inherits Page {
     in property <string> version;
     in property <GameStyle> game-style;
     callback set-game-style(GameStyle);
+    // Settings › About: updates and the first-run setup.
+    in property <UpdateData> update;
+    in property <bool> auto-update;
+    callback set-auto-update(bool);
+    callback check-updates();
+    callback run-wizard();
     // The open tab: 0 game, 1 voice, 2 caller, 3 appearance, 4 about.
     in-out property <int> tab;
     public function focus-primary() {
@@ -1683,6 +1708,43 @@ export component SettingsScreen inherits Page {
         }
         Muted { text: Strings.version(root.version); }
         Body { text: Strings.about-body; }
+        SectionTitle { text: Strings.updates; }
+        Toggle {
+            label: Strings.auto-update;
+            hint: Strings.auto-update-hint;
+            checked: root.auto-update;
+            on-text: Strings.on;
+            off-text: Strings.off;
+            toggled(v) => { root.set-auto-update(v); }
+        }
+        HorizontalLayout {
+            spacing: Theme.s12;
+            Button {
+                text: Strings.check-updates;
+                horizontal-stretch: 0;
+                enabled: root.update.kind != UpdateKind.checking && root.update.kind != UpdateKind.downloading
+                    && root.update.kind != UpdateKind.verifying;
+                clicked => { root.check-updates(); }
+            }
+            Text {
+                text: Strings.update-line(root.update.kind, root.update.version, root.update.message);
+                font-size: Theme.size-body;
+                color: root.update.kind == UpdateKind.failed ? Theme.alarm : Theme.text-muted;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+        SectionTitle { text: Strings.setup-title; }
+        HorizontalLayout {
+            spacing: Theme.s12;
+            Button {
+                text: Strings.run-setup;
+                horizontal-stretch: 0;
+                clicked => { root.run-wizard(); }
+            }
+            Muted { text: Strings.run-setup-hint; vertical-alignment: center; horizontal-stretch: 1; }
+        }
         SectionTitle { text: Strings.licences; }
         for row in Strings.licence-rows: HorizontalLayout {
             spacing: Theme.s12;
