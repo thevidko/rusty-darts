@@ -743,6 +743,50 @@ fn match_filters() {
     assert!(store.matches_for_player(PlayerId(9)).unwrap().is_empty());
 }
 
+#[test]
+fn match_streams_load_every_selected_match_in_one_query() {
+    let store = Store::open_in_memory().unwrap();
+    let a = (1, "A", PlayerKind::Human);
+    let b = (2, "B", PlayerKind::Human);
+    // Match 2 starts first; match 1 is won (5 visits); match 3 is A-less.
+    let mut m2 = Script::new(2, 100, 501, &[a, b]);
+    m2.visit(60, 3);
+    m2.push(EventKind::MatchEnded(MatchEnd::Abandoned));
+    m2.append_all(&store);
+    let m1 = Script::won(1, 200);
+    m1.append_all(&store);
+    Script::new(3, 300, 501, &[b]).append_all(&store);
+
+    let streams = store
+        .match_streams(&MatchFilter {
+            player: Some(PlayerId(1)),
+            include_open: true,
+            ..Default::default()
+        })
+        .unwrap();
+    // Oldest first, each stream complete and in sequence order.
+    assert_eq!(streams.len(), 2);
+    assert_eq!(streams[0], m2.events);
+    assert_eq!(streams[1], m1.events);
+    // The same filter as `matches`: closed only leaves match 2.
+    let closed = store
+        .match_streams(&MatchFilter {
+            player: Some(PlayerId(1)),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(closed, vec![m2.events.clone()]);
+    assert!(
+        store
+            .match_streams(&MatchFilter {
+                start_score: Some(701),
+                ..Default::default()
+            })
+            .unwrap()
+            .is_empty()
+    );
+}
+
 // --- settings ---
 
 #[test]

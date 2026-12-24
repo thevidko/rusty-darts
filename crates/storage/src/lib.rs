@@ -201,6 +201,28 @@ pub struct MatchSummary {
     pub players: Vec<PlayerId>,
 }
 
+/// The `WHERE` clause of a [`MatchFilter`] over `matches m`, with
+/// parameters from [`filter_params`].
+const FILTER_WHERE: &str = "(?1 IS NULL OR m.started >= ?1)
+    AND (?2 IS NULL OR m.started < ?2)
+    AND (?3 IS NULL OR m.start_score = ?3)
+    AND (?4 IS NULL OR EXISTS (SELECT 1 FROM match_players p
+                               WHERE p.match_id = m.id AND p.player_id = ?4))
+    AND (?5 IS NULL OR ?5 = EXISTS (SELECT 1 FROM match_players p
+                                    WHERE p.match_id = m.id AND p.human = 0))
+    AND (?6 OR m.ended IS NOT NULL)";
+
+fn filter_params(f: &MatchFilter) -> Vec<Box<dyn rusqlite::ToSql>> {
+    vec![
+        Box::new(f.since.map(|t| t.0)),
+        Box::new(f.until.map(|t| t.0)),
+        Box::new(f.start_score),
+        Box::new(f.player.map(|p| p.to_string())),
+        Box::new(f.with_bot),
+        Box::new(f.include_open),
+    ]
+}
+
 /// `$XDG_DATA_HOME/rusty-darts/darts.db`, falling back to
 /// `~/.local/share/rusty-darts/darts.db`, then to `./rusty-darts/darts.db`
 /// if neither variable is set. [`Store::open`] creates the directory.
@@ -701,37 +723,20 @@ impl Store {
 
     /// Matches selected by `filter`, oldest first, for statistics.
     pub fn matches(&self, filter: &MatchFilter) -> anyhow::Result<Vec<MatchSummary>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT m.id, m.started, m.start_score, m.ended IS NOT NULL FROM matches m
-             WHERE (?1 IS NULL OR m.started >= ?1)
-               AND (?2 IS NULL OR m.started < ?2)
-               AND (?3 IS NULL OR m.start_score = ?3)
-               AND (?4 IS NULL OR EXISTS (SELECT 1 FROM match_players p
-                                          WHERE p.match_id = m.id AND p.player_id = ?4))
-               AND (?5 IS NULL OR ?5 = EXISTS (SELECT 1 FROM match_players p
-                                               WHERE p.match_id = m.id AND p.human = 0))
-               AND (?6 OR m.ended IS NOT NULL)
-             ORDER BY m.started, m.rowid",
-        )?;
+             WHERE {FILTER_WHERE}
+             ORDER BY m.started, m.rowid"
+        ))?;
         let heads = stmt
-            .query_map(
-                params![
-                    filter.since.map(|t| t.0),
-                    filter.until.map(|t| t.0),
-                    filter.start_score,
-                    filter.player.map(|p| p.to_string()),
-                    filter.with_bot,
-                    filter.include_open,
-                ],
-                |r| {
-                    Ok((
-                        parse_id::<MatchId>(&r.get::<_, String>(0)?)?,
-                        Timestamp(r.get(1)?),
-                        r.get::<_, u16>(2)?,
-                        r.get::<_, bool>(3)?,
-                    ))
-                },
-            )?
+            .query_map(rusqlite::params_from_iter(filter_params(filter)), |r| {
+                Ok((
+                    parse_id::<MatchId>(&r.get::<_, String>(0)?)?,
+                    Timestamp(r.get(1)?),
+                    r.get::<_, u16>(2)?,
+                    r.get::<_, bool>(3)?,
+                ))
+            })?
             .collect::<Result<Vec<_>, _>>()?;
         let mut ids = self
             .conn
@@ -748,6 +753,30 @@ impl Store {
                 closed,
                 players,
             });
+        }
+        Ok(out)
+    }
+
+    /// The complete event streams of the matches selected by `filter`,
+    /// oldest match first, each in sequence order. One query, for
+    /// statistics and profile export.
+    pub fn match_streams(&self, filter: &MatchFilter) -> anyhow::Result<Vec<Vec<Event>>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT e.match_id, e.payload FROM matches m JOIN events e ON e.match_id = m.id
+             WHERE {FILTER_WHERE}
+             ORDER BY m.started, m.rowid, e.seq"
+        ))?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(filter_params(filter)))?;
+        let mut out: Vec<Vec<Event>> = Vec::new();
+        let mut current: Option<String> = None;
+        while let Some(r) = rows.next()? {
+            let id: String = r.get(0)?;
+            let event: Event = json_col(1, &r.get::<_, String>(1)?)?;
+            if current.as_deref() != Some(id.as_str()) {
+                out.push(Vec::new());
+                current = Some(id);
+            }
+            out.last_mut().expect("pushed above").push(event);
         }
         Ok(out)
     }
