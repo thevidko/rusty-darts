@@ -102,6 +102,14 @@ Two players:
 - Averages are quiet. Extra statistics open with `S` and close by themselves on the next visit.
 - **Panel statistics are configurable** in Settings › Game: choose which quiet figures each panel shows, for example match average, leg average, first 9, last visit, darts thrown in the leg, visit (round) number, checkout %. Default: last visit, match average, darts thrown. They stay at the quiet size and are dropped first in narrow windows.
 
+### Bot turns
+
+A bot throws by itself, dart by dart, once the visit before it has played its sequence and the panels have swapped (`Theme.turn-shown-ms`). The strip says “Honed · 90 to throw”, then each dart as it lands: “Honed · 90: T20 · S20”. On the bot's panel the darts take the checkout route's place, all at full strength, in the route notation (`T20`, `S20`, `D16`, `25`, `BULL`, `MISS`; singles keep their `S` so a dart never reads as a score). One interval after the last dart the visit is recorded like any other and plays the same sequence; the strip says “Honed · 90 scored 140 · T20 · T20 · S20” with the undo hint, and the caller announces it if “Bot visits” is on.
+
+The time per dart is Settings › Game › “Bot throwing speed”: slow 1.1 s, normal 0.7 s (default), fast 0.35 s, instant (the whole visit at once). The tokens are `Theme.bot-dart-ms`.
+
+Humans can always act. `U` or “undo” during a bot's turn cancels the throw and voids the last human visit (and any bot visits after it). The in-game menu, a question, leaving the game or the summary pause the bot; when nothing stops it any more it starts its visit again from the first dart, with the same darts. A score typed or said during a bot's turn is not recorded: the strip says “Honed · 90 is throwing. Press U to undo your last visit.” A match resumed on a bot's turn: the bot simply throws.
+
 ### On-screen keypad
 
 For mouse or touch, and keyboards whose number keys do not send digits, a numeric keypad slides in from the right edge of the game screen: 0–9, delete, Enter, Bust and Undo, with large keys. A tab on the edge or the `K` key opens it; it slides back after a visit is recorded unless pinned. It never covers the active player's remaining score: the panels make room while it is open.
@@ -199,6 +207,8 @@ Bots are named by condition, with their average always visible:
 |---|---|---|---|---|---|---|
 | Name | Seized | Stiff | Loose | Oiled | Honed | Mirror |
 
+As built: below the human players and “Add player”, “Bots” with “Add a bot to play against. The number is its 3-dart average.”, then the six levels in two rows of three, weakest first. Each is a plate-outlined choice with the condition over “avg 60” and the same order badge as a player row; picking one adds it to the throwing order, picking it again takes it out. Any mix of humans and bots from 1 to 8 players works, bots only too (a demo). One bot player is kept per level and reused, saved under “Loose · 60”, so its average shows wherever its name does (panels, strip, summary, statistics). Bots never appear on the Players screen.
+
 **Match summary.** The winner and result, then a player comparison: legs, average, first 9, checkout %, highest checkout, 180s, 140+, 100+ and best leg, players as columns with numbers right-aligned. Below it, a leg-by-leg chart: per leg the number, the winner, the winner's darts and the checkout, then one row per player with a bar for their leg average, measured against the best leg average of the match, and the number at its end. The leg winner's bar is `text`, the others `text-muted`. Actions: “Play again” and “Done”.
 
 **Statistics.** Start with one answer: is the user improving? Show the 3-dart average over time as a large line chart, with the change against the previous period in words. Then checkout %, scoring bands and personal bests. Filters stay on one row.
@@ -219,6 +229,8 @@ As built, top to bottom:
 - **Empty states:** no players: “No players yet. Add players and play a match, and your statistics show up here.” with “New match”; no match at all: “No matches yet. Play one and your average shows up here.”; nothing in the filters: “No matches for these filters. Try a longer period or any game.”
 
 **Players.** Add, rename and archive players (archived ones stay in statistics). Each row also has a quiet “Export profile”: it writes `<name>-<date>.dartsprofile.json` (never overwriting) to the documents folder, the same one the CSV export uses, and the line under the list says “Saved Jiří's profile to …”. Below the list, “Import profile…” opens a plate in place: a short note on what a profile is, the profile files found in that folder (newest first, at most eight, each with its date and a primary “Import”), and a field for the path of any other file with “Import” and “Cancel”. After an import the plate closes and the line says what happened: “Imported: 2 players added, 0 already here; 20 matches added.”, plus ““Jiří” was taken, so the new player is “Jiří (2)”.” when a name was in use, or “Everything in that profile is already here. Nothing changed.” A file that cannot be imported changes nothing and says why in `alarm`: not a profile, made by a newer version (update the app), damaged, or a match stored here with different visits.
+
+**Settings › Game** also has “Bot throwing speed” (slow / normal / fast / instant) with “How long a bot takes for each dart. Instant records its whole visit at once.”
 
 **Settings.** Groups: Voice, Caller, Game, Appearance. Changes apply at once, with no save button. Keyboard focus starts on the first voice setting.
 

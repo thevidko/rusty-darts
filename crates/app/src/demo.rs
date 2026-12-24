@@ -77,6 +77,13 @@ pub const SCREENS: &[&str] = &[
     "settings-caller",
     "settings-caller-error",
     "caller-text",
+    "new-match-bots",
+    "bot-throwing",
+    "human-vs-bot",
+    "bot-vs-bot",
+    "bot-turn",
+    "settings-bots",
+    "statistics-bots",
 ];
 
 /// With `RUSTY_DARTS_SNAPSHOT=<file.ppm>`, renders the window into that file
@@ -219,6 +226,32 @@ fn start(ui: &AppWindow, shared: &Shared, names: &[&str], start: u16, legs: u8, 
     app::start_match(ui, &mut a, setup(ids, start, legs));
     play(&mut a, totals);
     app::enter_game(ui, &mut a);
+}
+
+/// Plays `totals` for the humans and lets every bot throw its own visit
+/// in between, until the humans' totals run out on a human's turn, or
+/// `stop_on_bot` and a bot is to throw.
+fn play_with_bots(app: &mut App, totals: &[u16], stop_on_bot: bool) {
+    let mut totals = totals.iter();
+    loop {
+        let session = app.session.as_mut().expect("demo session");
+        let st = session.state();
+        if let Some((player, visit)) = crate::bots::plan_visit(st) {
+            if stop_on_bot && totals.len() == 0 {
+                return;
+            }
+            session
+                .record(&app.store, &mut app.src, visit.to_visit(player))
+                .expect("bot visit");
+            continue;
+        }
+        let Some(&t) = totals.next() else { return };
+        play(app, &[t]);
+    }
+}
+
+fn bot(ui: &AppWindow, app: &mut App, level: u8) -> PlayerId {
+    app::create_bot(ui, app, level).expect("demo bot")
 }
 
 /// P1 at 56 to throw, P2 at 256.
@@ -374,6 +407,97 @@ pub fn run(ui: &AppWindow, shared: &Shared, screen: &str) -> anyhow::Result<()> 
                 let first = a.store.unfinished_matches()?[0].id.to_string();
                 ui.set_home_asking(first.into());
             }
+        }
+        "new-match-bots" => {
+            let mut a = shared.borrow_mut();
+            let mut ids = add_players(&mut a, &NAMES[..2]);
+            ids.push(bot(ui, &mut a, 60));
+            ids.push(bot(ui, &mut a, 100));
+            a.prefs.last_setup = Some(setup(vec![ids[0], ids[3], ids[2]], 501, 3));
+            app::open_new_match(ui, &mut a);
+        }
+        "bot-throwing" | "human-vs-bot" | "bot-turn" => {
+            let mut a = shared.borrow_mut();
+            let mut ids = add_players(&mut a, &NAMES[..1]);
+            ids.push(bot(ui, &mut a, 90));
+            app::start_match(ui, &mut a, setup(ids, 501, 3));
+            let humans: &[u16] = match screen {
+                "bot-throwing" | "bot-turn" => &[100, 60],
+                _ => &[100, 60, 81],
+            };
+            play_with_bots(&mut a, humans, true);
+            app::enter_game(ui, &mut a);
+            match screen {
+                "bot-throwing" => crate::bots::preview(ui, &mut a, 2),
+                "bot-turn" => {
+                    crate::bots::preview(ui, &mut a, 1);
+                    drop(a);
+                    keys(ui, shared, &["6"]);
+                }
+                _ => {
+                    // The bot's visit through the real path: recorded,
+                    // counted, announced, then the turn swaps.
+                    let st = a.session.as_ref().unwrap().state();
+                    let (player, visit) = crate::bots::plan_visit(st).unwrap();
+                    a.bot.cancel();
+                    app::record(ui, shared.clone(), &mut a, visit.to_visit(player));
+                }
+            }
+        }
+        "bot-vs-bot" => {
+            let mut a = shared.borrow_mut();
+            a.prefs.bot_speed = crate::prefs::BotSpeed::Fast;
+            let ids = vec![bot(ui, &mut a, 75), bot(ui, &mut a, 100)];
+            app::start_match(ui, &mut a, setup(ids, 501, 3));
+        }
+        "settings-bots" => {
+            let mut a = shared.borrow_mut();
+            a.prefs.bot_speed = crate::prefs::BotSpeed::Fast;
+            app::apply_theme(ui, &mut a);
+            app::open_settings(ui, &mut a);
+        }
+        "statistics-bots" => {
+            // 40 matches of 501, Loose against Honed, through the real
+            // match path; the statistics then show each bot's average.
+            let mut a = shared.borrow_mut();
+            let ids = [bot(ui, &mut a, 60), bot(ui, &mut a, 90)];
+            let config = |a: &App| {
+                let players = ids
+                    .iter()
+                    .map(|id| {
+                        let p = a.store.player(*id).unwrap().unwrap();
+                        darts_core::event::PlayerEntry {
+                            id: p.id,
+                            name: p.name,
+                            kind: p.kind,
+                        }
+                    })
+                    .collect();
+                darts_core::event::MatchConfig {
+                    game: darts_core::event::Game::X01 { start: 501 },
+                    players,
+                    format: darts_core::event::MatchFormat {
+                        legs_to_win: 3,
+                        sets_to_win: None,
+                    },
+                    first_player: 0,
+                }
+            };
+            for _ in 0..40 {
+                let cfg = config(&a);
+                let app = &mut *a;
+                let mut s = crate::session::Session::start(&app.store, &mut app.src, cfg)?;
+                while let Some((player, visit)) = crate::bots::plan_visit(s.state()) {
+                    s.record(&app.store, &mut app.src, visit.to_visit(player))?;
+                }
+                s.end(
+                    &app.store,
+                    &mut app.src,
+                    darts_core::event::MatchEnd::Completed,
+                )?;
+            }
+            a.st.player = Some(ids[0]);
+            crate::stats_screen::show_statistics(ui, &mut a);
         }
         "new-match" => {
             let mut a = shared.borrow_mut();

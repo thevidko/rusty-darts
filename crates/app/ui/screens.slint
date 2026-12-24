@@ -8,7 +8,7 @@ import {
     SectionTitle, Body, Muted, ScreenHeader, FocusRing
 } from "widgets.slint";
 import {
-    RecentRow, PickPlayer, PlayerRow, SummaryPlayerData, SummaryLegData, StatChoice, StatKind,
+    RecentRow, PickPlayer, BotPick, PlayerRow, SummaryPlayerData, SummaryLegData, StatChoice, StatKind,
     MicData, MicKind, ChoiceItem, TestData, TestOutcome, StatsData, StatsPick, BoardCell, BoardLabel, ImportFile
 } from "types.slint";
 
@@ -238,8 +238,79 @@ export component HomeScreen inherits Page {
     }
 }
 
+// A bot level to pick: its name and average, and its place in the
+// throwing order once picked (the same badge as a player row).
+component BotChip inherits Rectangle {
+    in property <BotPick> bot;
+    callback toggled();
+    min-height: Theme.control-height + Theme.s12;
+    border-radius: Theme.radius;
+    background: root.bot.order > 0 ? Theme.plate : transparent;
+    border-width: root.bot.order > 0 ? 0 : 1px;
+    border-color: Theme.plate;
+    accessible-role: checkbox;
+    accessible-checked: root.bot.order > 0;
+    accessible-label: Strings.bot-name(root.bot.level);
+    accessible-action-default => { root.toggled(); }
+    FocusRing { shown: fs.has-focus; target-w: parent.width; target-h: parent.height; }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { fs.focus(); root.toggled(); }
+    }
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.toggled();
+                return accept;
+            }
+            reject
+        }
+    }
+    HorizontalLayout {
+        padding-left: Theme.s12;
+        padding-right: Theme.s12;
+        spacing: Theme.s12;
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.radius;
+            border-width: 2px;
+            border-color: Theme.text;
+            background: root.bot.order > 0 ? Theme.text : transparent;
+            Text {
+                text: root.bot.order > 0 ? root.bot.order : "";
+                font-size: Theme.size-body;
+                font-weight: Theme.semibold;
+                color: Theme.steel;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: Strings.bot-condition(root.bot.level);
+                font-size: Theme.size-body;
+                font-weight: Theme.semibold;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                text: Strings.bot-average(root.bot.level);
+                font-size: Theme.size-small;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+        }
+    }
+}
+
 export component NewMatchScreen inherits Page {
     in property <[PickPlayer]> players;
+    in property <[BotPick]> bots;
     in property <int> picked-count;
     in property <int> start-index;   // 0 = 301, 1 = 501, 2 = 701
     in property <int> legs;
@@ -251,6 +322,7 @@ export component NewMatchScreen inherits Page {
     in property <string> message;
     callback back();
     callback toggle-player(string);
+    callback toggle-bot(int);
     callback add-player(string) -> bool;
     callback name-edited(string);
     callback set-start(int);
@@ -341,6 +413,22 @@ export component NewMatchScreen inherits Page {
         Button {
             text: Strings.add-player;
             clicked => { if root.add-player(name.text) { name.clear(); } }
+        }
+    }
+
+    VerticalLayout {
+        spacing: Theme.s4;
+        Body { text: Strings.bots-section; font-weight: Theme.semibold; }
+        Muted { text: Strings.bots-hint; wrap: word-wrap; }
+    }
+    // Two rows of three, weakest first.
+    GridLayout {
+        spacing: Theme.s8;
+        for b[i] in root.bots: BotChip {
+            row: i / 3;
+            col: Math.mod(i, 3);
+            bot: b;
+            toggled => { root.toggle-bot(b.level); }
         }
     }
 
@@ -940,6 +1028,8 @@ export component SettingsScreen inherits Page {
     callback set-theme(int);
     callback set-reduced-motion(bool);
     callback set-double-prompts(bool);
+    in property <int> bot-speed;
+    callback set-bot-speed(int);
     callback open-about();
     public function focus-primary() {
         if root.focus-caller {
@@ -1115,6 +1205,25 @@ export component SettingsScreen inherits Page {
         on-text: Strings.on;
         off-text: Strings.off;
         toggled(v) => { root.set-double-prompts(v); }
+    }
+    HorizontalLayout {
+        spacing: Theme.s20;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Body { text: Strings.bot-speed; }
+            Muted { text: Strings.bot-speed-hint; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            Segmented {
+                options: Strings.bot-speed-options;
+                current: root.bot-speed;
+                chosen(i) => { root.set-bot-speed(i); }
+            }
+        }
     }
     VerticalLayout {
         spacing: Theme.s4;

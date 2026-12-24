@@ -1,6 +1,7 @@
 //! Rusty Darts: the desktop app.
 
 mod app;
+mod bots;
 mod caller;
 mod demo;
 mod demo_history;

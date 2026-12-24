@@ -1148,6 +1148,7 @@ name = "darts-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "darts-bot",
  "darts-caller",
  "darts-core",
  "darts-storage",

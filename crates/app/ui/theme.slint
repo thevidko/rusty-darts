@@ -78,7 +78,8 @@ export global Theme {
     // A short beat between the end of one step and the swap.
     out property <float> beat-ms: 100;
     // Turn change: a soft spring.
-    out property <duration> swap: reduced-motion ? 0ms : 260ms;
+    out property <float> swap-ms: 260;
+    out property <duration> swap: reduced-motion ? 0ms : swap-ms * 1ms;
     // A player's moment runs on one linear clock of this length; each
     // effect takes its own window of it (see game.slint).
     out property <float> moment-ms: 1800;
@@ -130,6 +131,18 @@ export global Theme {
     // How long the panels wait before swapping after a recorded visit.
     public pure function swap-delay-ms(kind: BannerKind) -> float {
         reduced-motion ? 0 : sequence-ms(kind) + beat-ms
+    }
+    // When a bot's turn can start, in ms from recording the visit before:
+    // once the panels have swapped, so the bot never throws over the last
+    // visit's motion.
+    public pure function turn-shown-ms(kind: BannerKind) -> float {
+        reduced-motion ? 0 : swap-delay-ms(kind) + swap-ms
+    }
+    // A bot's throwing speed (Settings › Game): 0 slow, 1 normal, 2 fast,
+    // 3 instant. The time before each dart lands, and after the last one
+    // before the visit is recorded, so every dart can be read.
+    public pure function bot-dart-ms(speed: int) -> float {
+        speed == 0 ? 1100 : speed == 1 ? 700 : speed == 2 ? 350 : 0
     }
     // A typed or tapped digit pops into the strip.
     out property <duration> pop: reduced-motion ? 0ms : 200ms;

@@ -24,7 +24,7 @@ use crate::visit_flow::{Entry, Question, Refusal, Step, VisitFlow};
 use crate::voice::caller::{Say, Won};
 use crate::voice::ui as voice;
 use crate::{
-    AppWindow, BannerData, BannerKind, Flake, LayoutData, MotionKind, PanelData,
+    AppWindow, BannerData, BannerKind, BotPick, Flake, LayoutData, MotionKind, PanelData,
     PanelStat as UiStat, PickPlayer, PlayerRow, QuestionData, QuestionKind, RecentRow, Screen,
     StatChoice, StatKind, StatRow, Strings, StripData, StripKind, SummaryLegData,
     SummaryPlayerData, Theme,
@@ -117,6 +117,11 @@ pub struct App {
     pub heard: Option<String>,
     pub st: crate::stats_screen::StatsState,
     pub profiles: crate::profile_ui::ProfileState,
+    /// The bot turn being thrown, if any.
+    pub bot: crate::bots::BotState,
+    /// This app's own shared handle, for timers started from code that
+    /// only has `&mut App`. Set by [`wire`].
+    pub me: std::rc::Weak<RefCell<App>>,
 }
 
 /// The in-game menu (DESIGN.md "In-game menu"). Rust owns the cursor, so
@@ -191,6 +196,8 @@ impl App {
             heard: None,
             st: crate::stats_screen::StatsState::default(),
             profiles: crate::profile_ui::ProfileState::default(),
+            bot: crate::bots::BotState::default(),
+            me: std::rc::Weak::new(),
         }
     }
 }
@@ -235,6 +242,7 @@ pub fn apply_theme(ui: &AppWindow, app: &mut App) {
     ui.set_theme_mode(app.prefs.theme.index());
     ui.set_reduced_motion(app.prefs.reduced_motion);
     ui.set_double_prompts(app.prefs.double_prompts);
+    ui.set_bot_speed(app.prefs.bot_speed.index());
     ui.set_keypad_pinned(app.prefs.keypad_pinned);
     ui.set_stat_choices(stat_choices(&app.prefs.panel_stats));
     ui.set_voice_muted(app.prefs.voice_muted);
@@ -486,8 +494,29 @@ pub fn open_new_match(ui: &AppWindow, app: &mut App) {
 
 pub fn refresh_new_match(ui: &AppWindow, app: &mut App) {
     let players = app.store.players(false).unwrap_or_default();
+    let order_of = |id: PlayerId| {
+        app.nm
+            .picked
+            .iter()
+            .position(|x| *x == id)
+            .map_or(0, |i| i as i32 + 1)
+    };
+    let bots: Vec<BotPick> = darts_bot::level::AVERAGES
+        .iter()
+        .map(|&level| BotPick {
+            level: i32::from(level),
+            order: players
+                .iter()
+                .filter(|p| p.kind == PlayerKind::Bot { level })
+                .map(|p| order_of(p.id))
+                .max()
+                .unwrap_or(0),
+        })
+        .collect();
+    ui.set_nm_bots(ModelRc::new(VecModel::from(bots)));
     let rows: Vec<PickPlayer> = players
         .iter()
+        .filter(|p| p.kind == PlayerKind::Human)
         .map(|p| PickPlayer {
             id: id_str(p.id),
             name: ss(&p.name),
@@ -534,6 +563,65 @@ pub fn toggle_pick(ui: &AppWindow, app: &mut App, id: &str) {
         ui.set_nm_message(SharedString::new());
     }
     refresh_new_match(ui, app);
+}
+
+/// Adds the bot of `level` to the match, or takes it out. One bot player
+/// is kept per level and reused; it is created the first time.
+pub fn toggle_bot(ui: &AppWindow, app: &mut App, level: i32) {
+    let Ok(level) = u8::try_from(level) else {
+        return;
+    };
+    let bots: Vec<PlayerId> = app
+        .store
+        .players(false)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| p.kind == PlayerKind::Bot { level })
+        .map(|p| p.id)
+        .collect();
+    if let Some(pos) = app.nm.picked.iter().position(|p| bots.contains(p)) {
+        app.nm.picked.remove(pos);
+        ui.set_nm_message(SharedString::new());
+    } else if app.nm.picked.len() >= 8 {
+        ui.set_nm_message(ui.global::<Strings>().get_max_players());
+    } else {
+        let id = match bots.first() {
+            Some(id) => Ok(*id),
+            None => create_bot(ui, app, level),
+        };
+        match id {
+            Ok(id) => {
+                app.nm.picked.push(id);
+                ui.set_nm_message(SharedString::new());
+            }
+            Err(msg) => ui.set_nm_message(msg),
+        }
+    }
+    refresh_new_match(ui, app);
+}
+
+/// Saves the bot player of `level`, named by its condition and average.
+pub(crate) fn create_bot(
+    ui: &AppWindow,
+    app: &mut App,
+    level: u8,
+) -> Result<PlayerId, SharedString> {
+    let name = ui
+        .global::<Strings>()
+        .invoke_bot_name(i32::from(level))
+        .to_string();
+    let id = PlayerId(uuid::Uuid::now_v7().as_u128());
+    let rec = PlayerRecord {
+        id,
+        name,
+        kind: PlayerKind::Bot { level },
+        created: now(),
+        archived: false,
+    };
+    app.store
+        .add_player(&rec)
+        .map_err(|e| store_message(ui, &e))?;
+    Ok(id)
 }
 
 /// Creates a human player. Returns the new ID or a message to show.
@@ -743,6 +831,10 @@ pub fn enter_game(ui: &AppWindow, app: &mut App) {
         ui.set_screen(Screen::Game);
     }
     voice::sync(ui, app);
+    // A match resumed on a bot's turn: the bot simply throws.
+    app.bot.cancel();
+    let lead = crate::bots::turn_shown_ms(ui, BannerKind::None);
+    crate::bots::schedule(ui, app, lead);
 }
 
 pub fn set_strip(ui: &AppWindow, kind: StripKind, value: i32) {
@@ -753,7 +845,13 @@ pub fn set_strip(ui: &AppWindow, kind: StripKind, value: i32) {
     });
 }
 
-fn panel_data(p: &view::PanelView, start: u16, slot: usize, pulse: (i32, BannerKind)) -> PanelData {
+fn panel_data(
+    p: &view::PanelView,
+    start: u16,
+    slot: usize,
+    pulse: (i32, BannerKind),
+    throws: Vec<String>,
+) -> PanelData {
     let stats: Vec<UiStat> = p
         .stats
         .iter()
@@ -787,6 +885,7 @@ fn panel_data(p: &view::PanelView, start: u16, slot: usize, pulse: (i32, BannerK
         active: p.active,
         slot: slot as i32,
         route: strings_model(p.route.targets.clone()),
+        throws: strings_model(throws),
         leaves: p.route.leaves.map_or(-1, i32::from),
         average: ss(&p.average),
         leg_average: ss(&p.leg_average),
@@ -839,7 +938,8 @@ pub fn refresh_game(ui: &AppWindow, app: &mut App, anim: Anim) {
                 .get(p.index)
                 .copied()
                 .unwrap_or((0, BannerKind::None));
-            panel_data(p, v.start, (p.index + n - focus) % n, pulse)
+            let throws = app.bot.throws_for(p.index);
+            panel_data(p, v.start, (p.index + n - focus) % n, pulse, throws)
         })
         .collect();
     if app.panels.row_count() == rows.len() {
@@ -975,6 +1075,10 @@ pub fn game_key(ui: &AppWindow, shared: &Shared, text: &str) -> bool {
             set_strip(ui, StripKind::MatchWon, 0);
             return true;
         }
+        if bots_turn(app) {
+            show_bot_turn(ui, app);
+            return true;
+        }
         app.typed.push(c);
         show_typed(ui, app);
         return true;
@@ -1008,7 +1112,9 @@ pub fn game_key(ui: &AppWindow, shared: &Shared, text: &str) -> bool {
             true
         }
         "b" | "B" => {
-            if !match_over {
+            if bots_turn(app) {
+                show_bot_turn(ui, app);
+            } else if !match_over {
                 app.typed.clear();
                 enter(
                     ui,
@@ -1090,10 +1196,33 @@ pub fn toggle_pin(ui: &AppWindow, app: &mut App) {
 }
 
 pub fn set_menu(ui: &AppWindow, app: &mut App, menu: MenuState) {
+    let was_open = app.menu.open;
     app.menu = menu;
     ui.set_menu_open(menu.open);
     ui.set_menu_cursor(menu.cursor as i32);
     ui.set_menu_confirm(menu.confirm);
+    // The menu pauses a bot; closing it lets the bot throw again.
+    if menu.open {
+        if app.bot.turn.is_some() {
+            app.bot.cancel();
+            crate::bots::refresh_throws(app);
+            set_strip(ui, StripKind::Idle, 0);
+        }
+    } else if was_open {
+        let lead = bot_resume_ms(ui);
+        crate::bots::schedule(ui, app, lead);
+    }
+}
+
+/// A pause before a bot throws again after an interruption (menu, undo):
+/// the length of a turn change.
+fn bot_resume_ms(ui: &AppWindow) -> u64 {
+    let t = ui.global::<Theme>();
+    if t.get_reduced_motion() {
+        0
+    } else {
+        (t.get_swap_ms() + t.get_beat_ms()).round() as u64
+    }
 }
 
 pub fn open_menu(ui: &AppWindow, app: &mut App) {
@@ -1229,6 +1358,27 @@ pub fn end_match_now(ui: &AppWindow, app: &mut App) {
     show_summary(ui, app);
 }
 
+/// "Loose is throwing. Press U to undo your last visit."
+fn show_bot_turn(ui: &AppWindow, app: &mut App) {
+    app.typed.clear();
+    app.heard = None;
+    let name = app.session.as_ref().and_then(|s| {
+        let st = s.state();
+        crate::bots::bot_to_throw(st).map(|p| st.config().players[p].name.clone())
+    });
+    ui.set_strip(StripData {
+        kind: StripKind::BotTurn,
+        text: ss(name.unwrap_or_default()),
+        ..Default::default()
+    });
+}
+
+fn bots_turn(app: &App) -> bool {
+    app.session
+        .as_ref()
+        .is_some_and(|s| crate::bots::bot_to_throw(s.state()).is_some())
+}
+
 /// Forgets the visit being completed (Esc or "undo" during a question).
 pub fn cancel_question(ui: &AppWindow, app: &mut App) {
     app.flow = None;
@@ -1254,6 +1404,11 @@ pub fn enter(
         set_strip(ui, StripKind::MatchWon, 0);
         return;
     };
+    // A bot throws its own darts; a score typed or said now is not its.
+    if crate::bots::bot_to_throw(st).is_some() {
+        show_bot_turn(ui, app);
+        return;
+    }
     let remaining = st.remaining(player);
     let (flow, step) = VisitFlow::begin(player, remaining, entry, source, app.prefs.double_prompts);
     app.flow = flow;
@@ -1306,7 +1461,25 @@ fn handle_step(ui: &AppWindow, shared: Shared, app: &mut App, step: Step) {
     }
 }
 
-fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::event::Visit) {
+/// Records a visit, typed, said or thrown by a bot, and plays its
+/// sequence. A bot to throw next is scheduled once the sequence is over.
+pub(crate) fn record(
+    ui: &AppWindow,
+    shared: Shared,
+    app: &mut App,
+    visit: darts_core::event::Visit,
+) {
+    // Whatever bot turn was pending is over: this visit decides what next.
+    app.bot.cancel();
+    let bot_darts: Option<String> = (visit.source == Some(InputSource::Bot)).then(|| {
+        visit
+            .darts
+            .iter()
+            .flatten()
+            .map(|d| crate::bots::dart_text(*d))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    });
     let Some(session) = app.session.as_mut() else {
         return;
     };
@@ -1352,18 +1525,29 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
         set_keypad(ui, app, false);
     }
     let heard = app.heard.take();
-    let kind = match (&heard, bust) {
-        (Some(_), true) => StripKind::HeardBust,
-        (Some(_), false) => StripKind::Heard,
-        (None, true) => StripKind::RecordedBust,
-        (None, false) => StripKind::Recorded,
-    };
-    ui.set_strip(StripData {
-        kind,
-        value: i32::from(points.unwrap_or(0)),
-        text: ss(heard.unwrap_or_default()),
-        ..Default::default()
-    });
+    if let Some(darts) = bot_darts {
+        ui.set_strip(StripData {
+            kind: StripKind::BotVisit,
+            value: i32::from(points.unwrap_or(0)),
+            value2: i32::from(bust),
+            text: ss(&name),
+            digits: ss(darts),
+            ..Default::default()
+        });
+    } else {
+        let kind = match (&heard, bust) {
+            (Some(_), true) => StripKind::HeardBust,
+            (Some(_), false) => StripKind::Heard,
+            (None, true) => StripKind::RecordedBust,
+            (None, false) => StripKind::Recorded,
+        };
+        ui.set_strip(StripData {
+            kind,
+            value: i32::from(points.unwrap_or(0)),
+            text: ss(heard.unwrap_or_default()),
+            ..Default::default()
+        });
+    }
     // The caller says what happened; which parts it says is its setting.
     let won = match (leg_won, match_won, sets_after > sets_before) {
         (false, _, _) => None,
@@ -1394,6 +1578,8 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
             BannerKind::Leg
         };
         leg_won_motion(ui, shared, app, player, &name, kind);
+        let lead = crate::bots::turn_shown_ms(ui, kind);
+        crate::bots::schedule(ui, app, lead);
         return;
     }
     // Shake, rust jump and words, the 180 burst and its exit: all in Slint,
@@ -1417,6 +1603,9 @@ fn record(ui: &AppWindow, shared: Shared, app: &mut App, visit: darts_core::even
         let ms = motion::sequence(ui, moment);
         show_banner(ui, &shared, app, moment, player, &name, ms);
     }
+    // The next bot waits for this visit's sequence and the swap.
+    let lead = crate::bots::turn_shown_ms(ui, moment);
+    crate::bots::schedule(ui, app, lead);
 }
 
 fn show_banner(
@@ -1511,6 +1700,18 @@ fn leg_won_motion(
 }
 
 pub fn undo(ui: &AppWindow, app: &mut App) {
+    // Undo cancels a bot's pending throw first.
+    let bot_was_throwing = app.bot.turn.is_some();
+    app.bot.cancel();
+    if bot_was_throwing {
+        crate::bots::refresh_throws(app);
+    }
+    let lead = bot_resume_ms(ui);
+    undo_visits(ui, app);
+    crate::bots::schedule(ui, app, lead);
+}
+
+fn undo_visits(ui: &AppWindow, app: &mut App) {
     let Some(session) = app.session.as_mut() else {
         return;
     };
@@ -1776,6 +1977,7 @@ macro_rules! on {
 }
 
 pub fn wire(ui: &AppWindow, shared: &Shared) {
+    shared.borrow_mut().me = Rc::downgrade(shared);
     ui.on_compute_layout(layout_data);
 
     on!(ui, shared, on_system_dark_changed, |ui, app, dark| {
@@ -1837,6 +2039,9 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
     on!(ui, shared, on_nm_toggle_player, |ui, app, id| toggle_pick(
         &ui, app, &id
     ));
+    on!(ui, shared, on_nm_toggle_bot, |ui, app, level| toggle_bot(
+        &ui, app, level
+    ));
     on!(ui, shared, on_nm_add_player, |ui, app, name| nm_add_player(
         &ui, app, &name
     ));
@@ -1867,6 +2072,11 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
         app.prefs.double_prompts = v;
         save_prefs(app);
         ui.set_double_prompts(v);
+    });
+    on!(ui, shared, on_set_bot_speed, |ui, app, i| {
+        app.prefs.bot_speed = crate::prefs::BotSpeed::from_index(i);
+        save_prefs(app);
+        ui.set_bot_speed(app.prefs.bot_speed.index());
     });
 
     {
@@ -2074,6 +2284,123 @@ mod tests {
         t.set_reduced_motion(true);
         assert_eq!(swap(BannerKind::TonEighty), 0);
         assert_eq!(motion::sequence(&ui, BannerKind::Bust), 1500);
+
+        // A bot's turn shows once the panels have swapped.
+        t.set_reduced_motion(false);
+        assert_eq!(crate::bots::turn_shown_ms(&ui, BannerKind::None), 780);
+        assert_eq!(crate::bots::turn_shown_ms(&ui, BannerKind::Leg), 2030);
+        t.set_reduced_motion(true);
+        assert_eq!(crate::bots::turn_shown_ms(&ui, BannerKind::TonEighty), 0);
+
+        bot_turns(&h);
+    }
+
+    /// A human against a bot, on the real window with the simulated clock:
+    /// the bot throws on its own; undo during its turn cancels the throw;
+    /// the menu pauses it.
+    fn bot_turns(h: &crate::headless::Headless) {
+        use crate::prefs::BotSpeed;
+        let store = Store::open_in_memory().unwrap();
+        let shared: Shared = Rc::new(RefCell::new(App::new(store)));
+        let ui = AppWindow::new().unwrap();
+        wire(&ui, &shared);
+        {
+            let mut a = shared.borrow_mut();
+            let human = create_player(&ui, &mut a, "Jiří").unwrap();
+            let bot = create_bot(&ui, &mut a, 60).unwrap();
+            a.prefs.bot_speed = BotSpeed::Fast;
+            let setup = Setup {
+                players: vec![human, bot],
+                ..Setup::default()
+            };
+            start_match(&ui, &mut a, setup);
+            assert_eq!(
+                a.session.as_ref().unwrap().state().config().players[1].name,
+                "Loose · 60"
+            );
+        }
+        let visits = |s: &Shared| {
+            let a = s.borrow();
+            let st = a.session.as_ref().unwrap().state();
+            st.live_visits()
+                .map(|v| (v.visit.player, v.visit.source))
+                .collect::<Vec<_>>()
+        };
+        let type_score = |keys: &str| {
+            for k in keys.chars() {
+                game_key(&ui, &shared, &k.to_string());
+            }
+            game_key(&ui, &shared, "\n");
+        };
+        let wait = |ms: u64| h.advance_to(h.now_ms() + ms);
+
+        // The human scores; the bot throws by itself: swap 780 ms, then a
+        // dart every 350 ms and one more interval before recording.
+        type_score("60");
+        wait(780 + 4 * 350 + 100);
+        assert_eq!(
+            visits(&shared),
+            vec![
+                (0, Some(InputSource::Keyboard)),
+                (1, Some(InputSource::Bot))
+            ]
+        );
+
+        // Mid-turn: one dart shown on the panel, then undo.
+        type_score("45");
+        wait(780 + 350 + 50);
+        assert_eq!(shared.borrow().bot.turn.as_ref().map(|t| t.shown), Some(1));
+        assert_eq!(
+            shared
+                .borrow()
+                .panels
+                .row_data(1)
+                .unwrap()
+                .throws
+                .row_count(),
+            1
+        );
+        // A score typed now is not the bot's.
+        game_key(&ui, &shared, "5");
+        assert_eq!(ui.get_strip().kind, StripKind::BotTurn);
+        game_key(&ui, &shared, "u");
+        assert!(shared.borrow().bot.turn.is_none(), "undo cancels the throw");
+        assert_eq!(
+            shared
+                .borrow()
+                .panels
+                .row_data(1)
+                .unwrap()
+                .throws
+                .row_count(),
+            0
+        );
+        wait(3000);
+        assert_eq!(
+            visits(&shared).len(),
+            2,
+            "the human's 45 was undone; nobody threw"
+        );
+
+        // The menu pauses the bot; closing it lets the bot throw.
+        type_score("45");
+        {
+            let mut a = shared.borrow_mut();
+            open_menu(&ui, &mut a);
+        }
+        wait(3000);
+        assert_eq!(visits(&shared).len(), 3, "paused while the menu is open");
+        {
+            let mut a = shared.borrow_mut();
+            set_menu(&ui, &mut a, MenuState::default());
+        }
+        wait(360 + 4 * 350 + 100);
+        assert_eq!(
+            visits(&shared).len(),
+            4,
+            "the bot threw once the menu closed"
+        );
+        assert_eq!(visits(&shared)[3], (1, Some(InputSource::Bot)));
     }
 
     #[test]

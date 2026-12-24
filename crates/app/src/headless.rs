@@ -129,7 +129,7 @@ impl Headless {
     /// Steps the clock like a display would: timers, animations, then a
     /// frame whenever something changed. Rendering matters: Slint starts an
     /// animated binding only from a value that was evaluated before.
-    fn advance_to(&self, ms: u64) {
+    pub(crate) fn advance_to(&self, ms: u64) {
         let (w, h) = (self.width as usize, self.height as usize);
         let mut scratch = vec![Rgb8Pixel::new(0, 0, 0); w * h];
         let mut t = self.now.get().as_millis() as u64;
@@ -142,6 +142,12 @@ impl Headless {
             });
         }
         let _ = h;
+    }
+
+    /// The simulated time, ms since start.
+    #[cfg(test)]
+    pub fn now_ms(&self) -> u64 {
+        self.now.get().as_millis() as u64
     }
 
     fn capture(&self, path: &Path) -> anyhow::Result<()> {

@@ -193,6 +193,8 @@ component RouteLine inherits HorizontalLayout {
     in property <[string]> route;
     in property <int> leaves;
     in property <length> size;
+    // A bot's darts: every one at full strength.
+    in property <bool> all-strong;
     alignment: center;
     spacing: size * 0.4;
     for target[i] in root.route: Text {
@@ -201,7 +203,7 @@ component RouteLine inherits HorizontalLayout {
         font-weight: Theme.extrabold;
         font-size: root.size;
         color: Theme.text;
-        opacity: i == 0 ? 1 : Theme.later-dart-opacity;
+        opacity: i == 0 || root.all-strong ? 1 : Theme.later-dart-opacity;
         vertical-alignment: center;
     }
     if root.leaves >= 0: Text {
@@ -612,8 +614,10 @@ export component PlayerPanel inherits Rectangle {
         Rectangle {
             height: root.layout.route * 1.2;
             RouteLine {
-                route: root.data.active ? root.data.route : [];
-                leaves: root.data.active ? root.data.leaves : -1;
+                // While a bot throws, its darts take the route's place.
+                route: !root.data.active ? [] : root.data.throws.length > 0 ? root.data.throws : root.data.route;
+                all-strong: root.data.throws.length > 0;
+                leaves: root.data.active && root.data.throws.length == 0 ? root.data.leaves : -1;
                 size: root.layout.route;
                 width: parent.width;
                 height: parent.height;
@@ -1035,6 +1039,9 @@ export component VoiceStrip inherits Rectangle {
                 : root.strip.kind == StripKind.nothing-to-undo ? Strings.nothing-to-undo
                 : root.strip.kind == StripKind.save-failed ? Strings.save-failed
                 : root.strip.kind == StripKind.match-won ? Strings.match-won
+                : root.strip.kind == StripKind.bot-throwing ? Strings.bot-throwing(root.strip.text, root.strip.digits)
+                : root.strip.kind == StripKind.bot-visit ? Strings.bot-visit(root.strip.text, root.strip.value, root.strip.digits, root.strip.value2 == 1) + "    " + root.undo-hint
+                : root.strip.kind == StripKind.bot-turn ? Strings.bot-turn(root.strip.text)
                 : Strings.mic-hint(root.mic.kind))
                 + (root.strip.caller != "" ? "    " + Strings.caller-said(root.strip.caller) : "");
         }

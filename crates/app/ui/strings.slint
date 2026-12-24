@@ -42,6 +42,17 @@ export global Strings {
     out property <string> players-hint: "Pick 1 to 8 players. They throw in the order you pick them.";
     out property <string> no-players: "No players yet. Add one below.";
     out property <string> add-player: "Add player";
+    // Bots, named by condition (DESIGN.md "New match"); the number is the
+    // level's 3-dart average and is always shown with the name.
+    out property <string> bots-section: "Bots";
+    out property <string> bots-hint: "Add a bot to play against. The number is its 3-dart average.";
+    public pure function bot-condition(level: int) -> string {
+        level <= 30 ? "Seized" : level <= 45 ? "Stiff" : level <= 60 ? "Loose"
+            : level <= 75 ? "Oiled" : level <= 90 ? "Honed" : "Mirror"
+    }
+    public pure function bot-average(level: int) -> string { "avg " + level }
+    // The name a bot player is saved under.
+    public pure function bot-name(level: int) -> string { bot-condition(level) + " · " + level }
     out property <string> name-placeholder: "Name";
     out property <string> game-section: "Game";
     out property <string> legs-to-win: "Legs to win";
@@ -102,6 +113,15 @@ export global Strings {
     out property <string> type-score: "Type a score and press Enter";
     public pure function typed(digits: string) -> string { digits }
     public pure function recorded(n: int) -> string { "Recorded " + n }
+    public pure function bot-throwing(name: string, darts: string) -> string {
+        darts == "" ? name + " to throw" : name + ": " + darts
+    }
+    public pure function bot-visit(name: string, points: int, darts: string, bust: bool) -> string {
+        (bust ? name + ": bust" : name + " scored " + points) + "  ·  " + darts
+    }
+    public pure function bot-turn(name: string) -> string {
+        name + " is throwing. Press U to undo your last visit."
+    }
     out property <string> recorded-bust: "Recorded bust";
     out property <string> press-undo: "Press U to undo";
     public pure function too-high(n: int) -> string { n + " is more than three darts can score. Type it again." }
@@ -305,6 +325,9 @@ export global Strings {
     out property <string> reduced-motion: "Reduced motion";
     out property <string> reduced-motion-hint: "Every change is instant. Words still appear.";
     out property <string> game: "Game";
+    out property <string> bot-speed: "Bot throwing speed";
+    out property <string> bot-speed-hint: "How long a bot takes for each dart. Instant records its whole visit at once.";
+    out property <[string]> bot-speed-options: ["Slow", "Normal", "Fast", "Instant"];
     out property <string> panel-stats: "Figures under each score";
     out property <string> panel-stats-hint: "Pick the quiet figures each player panel shows. In a narrow window they are left out first.";
     out property <string> voice: "Voice";

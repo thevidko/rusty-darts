@@ -10,7 +10,7 @@ import {
 } from "screens.slint";
 import {
     PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
-    BannerData, BannerKind, StatRow, RecentRow, PickPlayer, PlayerRow,
+    BannerData, BannerKind, StatRow, RecentRow, PickPlayer, BotPick, PlayerRow,
     SummaryPlayerData, SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
     MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome,
     StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow,
@@ -18,7 +18,7 @@ import {
 } from "types.slint";
 
 export { Theme, Strings, PanelData, LayoutData, StripData, StripKind, QuestionData, QuestionKind,
-    BannerData, BannerKind, StatRow, RecentRow, PickPlayer, PlayerRow, SummaryPlayerData,
+    BannerData, BannerKind, StatRow, RecentRow, PickPlayer, BotPick, PlayerRow, SummaryPlayerData,
     SummaryLegData, Screen, PanelStat, StatKind, StatChoice, Flake, MotionKind,
     MicData, MicKind, ConfirmData, ConfirmKind, ChoiceItem, TestData, TestOutcome,
     StatsData, StatsPick, ChartDot, ChartTick, BoardCell, BoardLabel, SegmentRow, DoubleRow,
@@ -50,6 +50,8 @@ export component AppWindow inherits Window {
     in property <int> theme-mode;
     in property <bool> reduced-motion;
     in property <bool> double-prompts: true;
+    in property <int> bot-speed: 1;
+    callback set-bot-speed(int);
 
     // Home
     in property <[RecentRow]> open-matches;
@@ -69,6 +71,8 @@ export component AppWindow inherits Window {
 
     // New match
     in property <[PickPlayer]> nm-players;
+    in property <[BotPick]> nm-bots;
+    callback nm-toggle-bot(int);
     in property <int> nm-picked-count;
     in property <[string]> nm-picked-names;
     in property <int> nm-start-index: 1;
@@ -222,6 +226,8 @@ export component AppWindow inherits Window {
 
     if root.screen == Screen.new-match: NewMatchScreen {
         players: root.nm-players;
+        bots: root.nm-bots;
+        toggle-bot(level) => { root.nm-toggle-bot(level); }
         picked-count: root.nm-picked-count;
         picked-names: root.nm-picked-names;
         start-index: root.nm-start-index;
@@ -358,6 +364,8 @@ export component AppWindow inherits Window {
         set-theme(i) => { root.set-theme(i); }
         set-reduced-motion(v) => { root.set-reduced-motion(v); }
         set-double-prompts(v) => { root.set-double-prompts(v); }
+        bot-speed: root.bot-speed;
+        set-bot-speed(i) => { root.set-bot-speed(i); }
         open-about => { root.about-open = true; }
         init => { self.focus-primary(); }
     }

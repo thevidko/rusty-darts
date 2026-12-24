@@ -51,6 +51,9 @@ export struct PanelData {
     // 0 for the active (or focused) player, then the throwing order.
     slot: int,
     route: [string],
+    // A bot's darts so far in the visit it is throwing ("T20", "19"),
+    // shown in place of the route, all at full strength.
+    throws: [string],
     // "leaves 32" after a single target; -1 when not shown.
     leaves: int,
     average: string,
@@ -118,6 +121,22 @@ export enum StripKind {
     resumed,
     // A question after the visit is open (text: the words heard, if said).
     question,
+    // A bot is throwing. text: its name; digits: its darts so far
+    // ("T20 · 19"), empty before the first.
+    bot-throwing,
+    // A bot's visit was recorded. text: name; digits: its darts;
+    // value: points; value2: 1 for a bust.
+    bot-visit,
+    // A score was typed or said during a bot's turn. text: its name.
+    bot-turn,
+}
+
+// A bot level on the new match screen.
+export struct BotPick {
+    // The level's target 3-dart average.
+    level: int,
+    // Throwing order when picked, 0 when not.
+    order: int,
 }
 
 export struct StripData {

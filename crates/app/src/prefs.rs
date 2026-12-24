@@ -11,6 +11,7 @@ pub const KEY_DOUBLE_PROMPTS: &str = "game.double_prompts";
 pub const KEY_LAST_SETUP: &str = "game.last_setup";
 pub const KEY_PANEL_STATS: &str = "game.panel_stats";
 pub const KEY_KEYPAD_PINNED: &str = "game.keypad_pinned";
+pub const KEY_BOT_SPEED: &str = "game.bot_speed";
 pub const KEY_VOICE_MUTED: &str = "voice.muted";
 pub const KEY_VOICE_DEVICE: &str = "voice.device";
 pub const KEY_VOICE_MODEL: &str = "voice.model";
@@ -66,6 +67,39 @@ pub fn set_panel_stat(chosen: &mut Vec<PanelStat>, stat: PanelStat, on: bool) {
         .filter(|s| if *s == stat { on } else { chosen.contains(s) })
         .collect();
     std::mem::swap(chosen, &mut set);
+}
+
+/// How fast bots throw (Settings › Game). The time per dart is a motion
+/// token in theme.slint (`Theme.bot-dart-ms`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BotSpeed {
+    Slow,
+    #[default]
+    Normal,
+    Fast,
+    /// The whole visit at once, as soon as the turn has changed.
+    Instant,
+}
+
+impl BotSpeed {
+    pub const ALL: [BotSpeed; 4] = [
+        BotSpeed::Slow,
+        BotSpeed::Normal,
+        BotSpeed::Fast,
+        BotSpeed::Instant,
+    ];
+
+    pub fn index(self) -> i32 {
+        Self::ALL.iter().position(|s| *s == self).unwrap_or(1) as i32
+    }
+
+    pub fn from_index(i: i32) -> Self {
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| Self::ALL.get(i).copied())
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +162,7 @@ pub struct Prefs {
     pub panel_stats: Vec<PanelStat>,
     /// The on-screen keypad stays open after a visit.
     pub keypad_pinned: bool,
+    pub bot_speed: BotSpeed,
     /// The microphone is muted (closed).
     pub voice_muted: bool,
     /// The chosen input device; `None` is the system default.
@@ -152,6 +187,7 @@ impl Default for Prefs {
             last_setup: None,
             panel_stats: PanelStat::defaults(),
             keypad_pinned: false,
+            bot_speed: BotSpeed::Normal,
             voice_muted: false,
             voice_device: None,
             voice_model: None,
@@ -206,6 +242,11 @@ impl Prefs {
                 .ok()
                 .flatten()
                 .unwrap_or(d.keypad_pinned),
+            bot_speed: store
+                .setting(KEY_BOT_SPEED)
+                .ok()
+                .flatten()
+                .unwrap_or(d.bot_speed),
             voice_muted: store
                 .setting(KEY_VOICE_MUTED)
                 .ok()
@@ -250,6 +291,7 @@ impl Prefs {
         store.set_setting(KEY_DOUBLE_PROMPTS, &self.double_prompts)?;
         store.set_setting(KEY_PANEL_STATS, &self.panel_stats)?;
         store.set_setting(KEY_KEYPAD_PINNED, &self.keypad_pinned)?;
+        store.set_setting(KEY_BOT_SPEED, &self.bot_speed)?;
         store.set_setting(KEY_VOICE_MUTED, &self.voice_muted)?;
         store.set_setting(KEY_VOICE_DEVICE, &self.voice_device)?;
         store.set_setting(KEY_VOICE_MODEL, &self.voice_model)?;
@@ -282,6 +324,7 @@ mod tests {
             }),
             panel_stats: vec![PanelStat::First9, PanelStat::Checkout],
             keypad_pinned: true,
+            bot_speed: BotSpeed::Instant,
             voice_muted: true,
             voice_device: Some("USB PnP Audio Device, USB Audio".into()),
             voice_model: Some("vosk-model-en-us-0.22-lgraph".into()),
@@ -364,6 +407,15 @@ mod tests {
             vec![PanelStat::LastVisit, PanelStat::Round],
             "stored figures come back in display order"
         );
+    }
+
+    #[test]
+    fn bot_speed_index_round_trips() {
+        for s in BotSpeed::ALL {
+            assert_eq!(BotSpeed::from_index(s.index()), s);
+        }
+        assert_eq!(BotSpeed::from_index(9), BotSpeed::Normal);
+        assert_eq!(BotSpeed::from_index(-1), BotSpeed::Normal);
     }
 
     #[test]
